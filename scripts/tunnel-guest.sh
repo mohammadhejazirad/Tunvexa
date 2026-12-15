@@ -96,6 +96,42 @@ measure_renewal() {
     test "$sample" != "$renewed"
     cli status | grep -q '"state":"Connected"'
 }
+extra_tunnels() {
+    # Reuse the unprivileged user daemon and the first SSH connection.
+    # Each new lease requires an independent review and another login.
+    while read -r label port carrier activation; do
+        echo "TVX_SYSTEMD_EXTRA_$label"
+        cli profiles edit "$id" --stdin --yes </root/"$label" >/dev/null
+        printf '{"Version":2,"UID":1000,"SSH":"%s","Policy":{"Endpoint":"192.0.2.2:%s","Carrier":"%s","MTU":1400,"Include":null,"Confirmation":0},"Activation":%s}' \
+            "$SSH_CONNECTION" "$port" "$carrier" "$activation" >"$state/policy.json"
+        report=$(review) || { echo "$report"; exit 1; }
+        echo "$report" | grep -Fq "carrier $carrier."
+        plan=$(echo "$report" | sed -n 's/.*"plan_id":"\([0-9a-f]*\)".*/\1/p')
+        test "${#plan}" = 64
+        safe
+        launch
+        await_state Verifying
+        heartbeat "active-$label"
+        (echo "second-$label"; sleep 3) | login >"/run/second-$label" &
+        await_state Connected
+        grep -qx "second-$label" "/run/second-$label"
+        as_user /lab/network.test -test.run='^TestServiceTransfer$'
+        pid=$(worker_pid)
+        test "$pid" -gt 1
+        kill -9 "$pid"
+        await_state Reconnecting
+        heartbeat "retry-$label"
+        await_state Connected
+        new=$(worker_pid)
+        test "$new" -gt 1 && test "$new" != "$pid"
+        as_user /lab/network.test -test.run='^TestServiceTransfer$'
+        cli disconnect | grep -q '"state":"Disconnecting"'
+        await_state Disconnected
+        safe
+        heartbeat "restored-$label"
+        echo "PASS approved TLS tunnel $label"
+    done </root/cases
+}
 for proto in vless vmess; do
     echo "TVX_SYSTEMD_PREPARE_$proto"
     vault=/home/lab/"$proto"
@@ -233,6 +269,7 @@ for proto in vless vmess; do
         recover | grep -q 'Recovered the service-owned network lease'
         safe
         echo "PASS watchdog SIGKILL, worker reaped, protection retained, authorized CLI recovery"
+        extra_tunnels
         kill "$daemon"
         wait "$daemon"
     else

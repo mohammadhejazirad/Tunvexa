@@ -15,7 +15,7 @@ func TestApprovalScope(t *testing.T) {
 	out := profiles.Outbound{Type: "vless", Server: "192.0.2.2", Port: 443, UUID: "33333333-3333-4333-8333-333333333333", TLS: &profiles.TLS{Enabled: true, SNI: "peer.test"}}
 	cfg := guardConfig{Version: 2, UID: 1000, SSH: "192.0.2.2 34444 192.0.2.1 43210",
 		Policy:     Policy{Endpoint: netip.MustParseAddrPort("192.0.2.2:443"), MTU: 1400, Carrier: "tcp", Confirmation: time.Minute},
-		Activation: &activation{"vless", "peer.test", netip.MustParseAddrPort("198.18.1.10:18443"), netip.MustParseAddrPort("[2001:db8:1::10]:18443")}}
+		Activation: &activation{Protocol: "vless", SNI: "peer.test", IPv4: netip.MustParseAddrPort("198.18.1.10:18443"), IPv6: netip.MustParseAddrPort("[2001:db8:1::10]:18443")}}
 	o := serviceOffer{Config: cfg, Device: "eth0", Cookie: 1}
 	if !o.matches(out) || len(o.id()) != 64 {
 		t.Fatal("valid profile refused")
@@ -125,6 +125,28 @@ func TestTunnelDescriptorBoundary(t *testing.T) {
 		after, _ := os.ReadDir("/proc/self/fd")
 		if len(before) != len(after) {
 			t.Fatal("descriptor leak")
+		}
+	}
+}
+
+func TestApprovedTunnelCarriers(t *testing.T) {
+	for _, profile := range []struct {
+		protocol, transport, flow, allowed string
+	}{
+		{"vless", "", "xtls-rprx-vision", "tcp"}, {"vless", "grpc", "", "tcp"},
+		{"vmess", "ws", "", "tcp"}, {"vmess", "httpupgrade", "", "tcp"},
+		{"trojan", "", "", "tcp"}, {"trojan", "grpc", "", "tcp"}, {"anytls", "", "", "tcp"},
+		{"hysteria2", "", "", "udp"}, {"tuic", "", "", "udp"},
+		{"vmess", "", "xtls-rprx-vision", ""}, {"vless", "ws", "xtls-rprx-vision", ""},
+		{"vless", "xhttp", "", ""}, {"anytls", "ws", "", ""}, {"tuic", "grpc", "", ""},
+		{"trojan", "httpupgrade", "", ""}, {"socks", "", "", ""}, {"http", "", "", ""},
+		{"vless", "", "other", ""}, {"unknown", "", "", ""},
+	} {
+		a := activation{Protocol: profile.protocol, Transport: profile.transport, Flow: profile.flow}
+		for _, carrier := range []string{"tcp", "udp", "tcp+udp", "", "sctp"} {
+			if a.permitsCarrier(carrier) != (carrier != "" && carrier == profile.allowed) {
+				t.Errorf("wrong carrier decision for %v / %q", profile, carrier)
+			}
 		}
 	}
 }

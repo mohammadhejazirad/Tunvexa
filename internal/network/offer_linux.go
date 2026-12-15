@@ -16,6 +16,31 @@ import (
 type activation struct {
 	Protocol, SNI string
 	IPv4, IPv6    netip.AddrPort
+	Transport     string `json:",omitempty"`
+	Flow          string `json:",omitempty"`
+}
+
+// The outer carrier is a firewall exception. Only one protocol and carrier
+// pair can be approved, independently of what the user profile requests.
+func (a activation) permitsCarrier(carrier string) bool {
+	if a.Flow != "" {
+		return a.Protocol == "vless" && a.Flow == "xtls-rprx-vision" && a.Transport == "" && carrier == "tcp"
+	}
+	switch a.Protocol {
+	case "vless", "vmess", "trojan":
+		switch a.Transport {
+		case "", "ws", "grpc":
+			return carrier == "tcp"
+		case "httpupgrade":
+			// Stock Trojan HTTPUpgrade has an unresolved interop failure.
+			return a.Protocol != "trojan" && carrier == "tcp"
+		}
+	case "anytls":
+		return a.Transport == "" && carrier == "tcp"
+	case "hysteria2", "tuic":
+		return a.Transport == "" && carrier == "udp"
+	}
+	return false
 }
 
 type serviceOffer struct {
@@ -30,8 +55,8 @@ const maxOffer = 16384
 
 func (c guardConfig) permitted() bool {
 	a, p := c.Activation, c.Policy
-	if a == nil || c.Version != 2 || !p.valid() || p.Confirmation > time.Minute || p.Carrier != "tcp" ||
-		a.Protocol != "vless" && a.Protocol != "vmess" || !profiles.Host(a.SNI) {
+	if a == nil || c.Version != 2 || !p.valid() || p.Confirmation > time.Minute ||
+		!a.permitsCarrier(p.Carrier) || !profiles.Host(a.SNI) {
 		return false
 	}
 	m, err := parseSSH(c.SSH)
@@ -61,8 +86,12 @@ func (o serviceOffer) matches(out profiles.Outbound) bool {
 		return false
 	}
 	a := c.Activation
+	transport := ""
+	if out.Transport != nil {
+		transport = out.Transport.Type
+	}
 	return (out.Type != "vmess" || out.Security == "auto") && out.Type == a.Protocol && out.Server == c.Policy.Endpoint.Addr().String() && out.Port == c.Policy.Endpoint.Port() &&
-		out.Transport == nil && out.Flow == "" && out.TLS != nil && out.TLS.Enabled && out.TLS.SNI == a.SNI &&
+		transport == a.Transport && out.Flow == a.Flow && out.TLS != nil && out.TLS.Enabled && out.TLS.SNI == a.SNI &&
 		out.TLS.Reality == nil && out.TLS.UTLS == nil && len(out.TLS.ALPN) == 0
 }
 

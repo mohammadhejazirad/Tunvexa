@@ -14,6 +14,11 @@ import tempfile
 
 from guest_modules import populate_modules
 
+# Only combinations with an explicit network-service carrier rule.
+EXTRA = ("vless-vision", "vless-ws", "vless-grpc", "vless-httpupgrade",
+         "vmess-ws", "vmess-grpc", "vmess-httpupgrade", "trojan", "trojan-ws",
+         "trojan-grpc", "anytls", "hysteria2", "tuic")
+
 KERNEL = "f913bd9c704ac8a5fc7f06603d8edc5f93714e9ebadade2a846c4cb0beb410a3"
 
 # A local lab account gets a real user manager and delegated cgroup. The test
@@ -42,6 +47,7 @@ Wants=user@1000.service
 After=user@1000.service
 [Service]
 Type=oneshot
+TimeoutStartSec=290
 ExecStart=/bin/sh /lab/verify
 StandardOutput=tty
 StandardError=tty
@@ -205,6 +211,49 @@ fi
 """
 
 
+def extra_peers(root, listeners, remote, tls):
+    # Build the server and client independently. Use only disposable test
+    # credentials and keep every share URI inside the private guest image.
+    cases = []
+    for port, label in enumerate(EXTRA, 14500):
+        proto, _, kind = label.partition("-")
+        carrier = "udp" if proto in ("tuic", "hysteria2") else "tcp"
+        policy = dict(Protocol=proto, SNI="peer.test", IPv4="198.18.1.10:18443", IPv6="[2001:db8:1::10]:18443")
+        user = {}
+        if proto in ("vless", "vmess", "tuic"):
+            user["uuid"] = str(uuid.uuid4())
+        if proto not in ("vless", "vmess"):
+            user["password"] = secrets.token_hex(20)
+        inbound = dict(type=proto, listen=remote, listen_port=port, users=[user], tls=tls)
+        query = "sni=peer.test&security=tls"
+        path = ""
+        if kind == "vision":
+            user["flow"] = policy["Flow"] = "xtls-rprx-vision"
+            query += "&flow=xtls-rprx-vision"
+        elif kind:
+            policy["Transport"] = kind
+            query += "&type=" + kind
+            if kind == "grpc":
+                path = "lab"
+                inbound["transport"] = dict(type=kind, service_name=path)
+                query += "&serviceName=lab"
+            else:
+                path = "/lab"
+                inbound["transport"] = dict(type=kind, path=path)
+                query += "&path=%2Flab"
+        if proto == "vmess":
+            fields = dict(v=2, add=remote, port=port, id=user["uuid"], aid=0, net=kind,
+                          type="gun" if kind == "grpc" else "none", path=path, tls="tls", sni="peer.test")
+            uri = "vmess://" + base64.b64encode(json.dumps(fields).encode()).decode()
+        else:
+            auth = ":".join(user[k] for k in ("uuid", "password") if k in user)
+            uri = f"{proto}://{auth}@{remote}:{port}?{query}"
+        (root / "root" / label).write_text(uri)
+        listeners.append(inbound)
+        cases.append(f"{label} {port} {carrier} " + json.dumps(policy, separators=(",", ":")))
+    (root / "root/cases").write_text("\n".join(cases) + "\n")
+
+
 def populate(root, out):
     for directory in ("bin", "usr/bin", "usr/lib/systemd/user", "etc/systemd/system", "lab",
                       "proc", "dev", "sys", "run", "tmp", "home", "var", "root"):
@@ -278,6 +327,7 @@ def populate(root, out):
                key_path="/run/peer-key")
     listeners = [dict(type=name, listen=remote, listen_port=port, users=[dict(uuid=ident)], tls=tls)
                  for name, port in (("vless", 14443), ("vmess", 14444))]
+    extra_peers(root, listeners, remote, tls)
     (root / "root/peer.json").write_text(json.dumps(dict(inbounds=listeners, outbounds=[dict(type="direct")])))
     (root / "root/vless").write_text(f"vless://{ident}@{remote}:14443?security=tls&sni=peer.test")
     (root / "root/rotated").write_text(f"vless://{uuid.uuid4()}@{remote}:14443?security=tls&sni=peer.test")
@@ -311,7 +361,7 @@ def main(out, kernel):
         with (work / "serial").open("w+b") as serial:
             try:
                 sp.run(args, cwd=work, stdin=sp.DEVNULL, stdout=serial, stderr=sp.STDOUT,
-                       timeout=105, check=True)
+                       timeout=305, check=True)
             finally:
                 serial.seek(0)
                 data = serial.read().decode(errors="replace").replace("\r", "")
@@ -322,6 +372,8 @@ def main(out, kernel):
                         print(ascii(line)[1:-1])
         if ("TVX_SYSTEMD_FAIL" in data or "PASS managed tunnel rollback" not in data
                 or "PASS installed user unit supervised split tunnel" not in data
+                or any(data.splitlines().count("PASS approved TLS tunnel " + label) != 1 for label in EXTRA)
+                or "PASS rejected credential rotation" not in data
                 or data.count("PASS measured tunnel") != 6 or data.count("TVX_SYSTEMD_INSTALLED") != 1
                 or data.count("TVX_SYSTEMD_PASS") != 1):
             sys.exit("User manager lab did not pass")

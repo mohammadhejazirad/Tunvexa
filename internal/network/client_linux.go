@@ -123,9 +123,13 @@ func ReviewTunnel(ctx context.Context, out profiles.Outbound) (Plan, error) {
 	if err != nil || current != m {
 		return Plan{}, unsafeNetwork
 	}
-	routes := "Full IPv4 and IPv6 tunnel. Preserve management replies and the approved TCP endpoint."
+	routes := "Full IPv4 and IPv6 tunnel. Preserve management replies."
 	if len(p.Include) > 0 {
 		routes = fmt.Sprintf("Split tunnel with %d approved prefixes and DNS routes. Other traffic may go directly.", len(p.Include))
+	}
+	routes += fmt.Sprintf(" Peer exception for %s over %s, carrier %s.", out.Type, out.Network(), p.Carrier)
+	if out.Flow != "" {
+		routes += " Flow " + out.Flow + "."
 	}
 	return Plan{
 		Interface: profiles.Device, MTU: p.MTU, Approval: o.id(), Confirmation: int(p.Confirmation / time.Second),
