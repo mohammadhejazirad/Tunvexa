@@ -102,3 +102,26 @@ func TestServiceTransfer(t *testing.T) {
 		}
 	}
 }
+
+// The unprivileged second account must be able to open the test peer before
+// and after each lease. A timeout only counts during the lease itself.
+func TestServicePeerOwner(t *testing.T) {
+	systemdGuest(t)
+	isolated(t)
+	mode := os.Getenv("TVX_PEER_ACCESS")
+	port := os.Getenv("TVX_PEER_PORT")
+	if os.Geteuid() != 1001 || (mode != "open" && mode != "blocked") || (port != "14443" && port != "14444") {
+		t.Fatal("invalid guest peer check")
+	}
+	conn, e := net.DialTimeout("tcp4", "192.0.2.2:"+port, 750*time.Millisecond)
+	if e == nil {
+		conn.Close()
+		if mode != "open" {
+			t.Fatal("a second account reached the protected peer")
+		}
+		return
+	}
+	if ne, ok := e.(net.Error); mode != "blocked" || !ok || !ne.Timeout() {
+		t.Fatal("unexpected peer reachability", e)
+	}
+}

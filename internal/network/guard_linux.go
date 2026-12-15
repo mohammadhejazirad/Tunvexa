@@ -51,6 +51,7 @@ type lease struct {
 	Retiring                    bool   `json:",omitempty"`
 	Namespace, Generation, Boot string
 	Owner                       int
+	PeerUID                     uint32 `json:",omitempty"`
 	Managed                     Management
 	ManagementRoute, PeerRoute  route
 	Policy                      Policy
@@ -149,8 +150,8 @@ func (p Policy) valid() bool {
 	return true
 }
 
-func preflight(p Policy, ssh string) (*lease, error) {
-	l := &lease{Policy: p}
+func preflight(p Policy, ssh string, peerUID uint32) (*lease, error) {
+	l := &lease{Policy: p, PeerUID: peerUID}
 	if !p.valid() {
 		return nil, unsafeNetwork
 	}
@@ -263,7 +264,17 @@ func (l *lease) firewall() string {
 	add(fmt.Sprintf("oifname %q %s saddr %s %s daddr %s tcp sport %d ct direction reply accept", l.ManagementRoute.Dev, f, m.Local.Addr(), f, m.Remote.Addr(), m.Local.Port()))
 	peer := l.Policy.Endpoint
 	for _, network := range l.Policy.carriers() {
-		add(fmt.Sprintf("oifname %q %s daddr %s %s dport %d accept", l.PeerRoute.Dev, nftFamily(peer.Addr()), peer.Addr(), network, peer.Port()))
+		match := fmt.Sprintf("%s daddr %s %s dport %d", nftFamily(peer.Addr()), peer.Addr(), network, peer.Port())
+		allow := fmt.Sprintf("oifname %q %s", l.PeerRoute.Dev, match)
+		if l.PeerUID != 0 {
+			allow += fmt.Sprintf(" meta skuid %d", l.PeerUID)
+		}
+		add(allow + " accept")
+		if l.PeerUID != 0 && len(l.Policy.Include) > 0 {
+			// A different owner must not reach this exception through the
+			// general split-mode accept at the end of the chain.
+			add(match + " drop")
+		}
 	}
 	if len(l.Policy.Include) > 0 {
 		add("meta l4proto { tcp, udp } th dport { 53, 853 } drop")
@@ -670,7 +681,14 @@ func watch(dir string, p Policy, ssh string, control *guardChannel) (err error) 
 	if e != nil {
 		return e
 	}
-	l, e := preflight(p, ssh)
+	var uid uint32
+	if control.cookie != 0 {
+		uid = control.peer.Uid
+		if uid == 0 || uid == ^uint32(0) {
+			return denied
+		}
+	}
+	l, e := preflight(p, ssh, uid)
 	if e != nil {
 		return fmt.Errorf("preflight: %w", e)
 	}

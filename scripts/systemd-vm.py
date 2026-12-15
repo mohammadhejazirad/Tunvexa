@@ -373,6 +373,7 @@ def main(out, kernel):
         if ("TVX_SYSTEMD_FAIL" in data or "PASS managed tunnel rollback" not in data
                 or "PASS installed user unit supervised split tunnel" not in data
                 or any(data.splitlines().count("PASS approved TLS tunnel " + label) != 1 for label in EXTRA)
+                or data.count("PASS owner-only peer access") != 2
                 or "PASS rejected credential rotation" not in data
                 or data.count("PASS measured tunnel") != 6 or data.count("TVX_SYSTEMD_INSTALLED") != 1
                 or data.count("TVX_SYSTEMD_PASS") != 1):

@@ -22,6 +22,10 @@ as_user /lab/tunvexa install --user --yes >/dev/null
 cli() {
     as_user "$app" --json --data-dir "$vault" --passphrase-file /home/lab/unlock "$@"
 }
+other_account() {
+    TVX_PEER_ACCESS="$1" TVX_PEER_PORT="$upstream" ns /usr/bin/setpriv --reuid=1001 --regid=1001 --clear-groups --no-new-privs \
+        /lab/network.test -test.run='^TestServicePeerOwner$'
+}
 safe() {
     test ! -e "$state/network.json"
     snapshot >/run/actual
@@ -212,6 +216,7 @@ for proto in vless vmess; do
         policy 1400 0
         plan=$(review | sed -n 's/.*"plan_id":"\([0-9a-f]*\)".*/\1/p')
     fi
+    other_account open
     echo "TVX_SYSTEMD_LAUNCH_$proto"
     launch
     await_state Verifying
@@ -223,6 +228,7 @@ for proto in vless vmess; do
     await_state Connected
     grep -qx "second-$proto" "/run/second-$proto"
     cli status | grep -q '"tunnel_interface":"tvx0"'
+    other_account blocked
     verified=$(cli status | sed -n 's/.*"verified_at":"\([^"]*\)".*/\1/p')
     test -n "$verified"
     as_user /lab/network.test -test.run='^TestServiceTransfer$'
@@ -269,6 +275,8 @@ for proto in vless vmess; do
         recover | grep -q 'Recovered the service-owned network lease'
         safe
         echo "PASS watchdog SIGKILL, worker reaped, protection retained, authorized CLI recovery"
+        other_account open
+        echo "PASS owner-only peer access full"
         extra_tunnels
         kill "$daemon"
         wait "$daemon"
@@ -287,6 +295,8 @@ for proto in vless vmess; do
         done
         test "$j" -lt 110
         safe
+        other_account open
+        echo "PASS owner-only peer access split"
         heartbeat restarted-idle
         as_user "$app" service stop --user --yes --json
         rm /run/systemd/system/user@1000.service.d/lab.conf

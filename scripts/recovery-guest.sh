@@ -14,7 +14,7 @@ test -c /dev/net/tun || mknod /dev/net/tun c 10 200
 chmod 666 /dev/net/tun
 for module in /mods/*.ko; do insmod "$module"; done
 export TVX_OUTSIDE="$(readlink /proc/self/ns/net)" TVX_LAB_DIR="$state"
-/usr/bin/unshare --net sleep 125 &
+/usr/bin/unshare --net sleep 315 &
 holder=$!
 trap 'kill "$holder" 2>/dev/null || true' EXIT
 i=0

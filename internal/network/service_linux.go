@@ -176,7 +176,7 @@ func ServeGuard(ctx context.Context, dir string, socket *os.File, mode string) e
 		return result
 	}
 	if op == 'P' {
-		planned, e := preflight(cfg.Policy, cfg.SSH)
+		planned, e := preflight(cfg.Policy, cfg.SSH, cfg.UID)
 		if e != nil {
 			return e
 		}
