@@ -1,6 +1,6 @@
 # Provenance
 
-Original controller, worker adapter, tests, scripts, documentation and GSX templates were authored in this workspace. The six assets and AGENTS.md were supplied by the owner. No source was transplanted from comparison clients. [Research](research.md) links the exact source trees inspected. The main working directory lacks Git metadata, so no project commit, author URL or release tag is asserted.
+Original controller, worker adapter, tests, scripts, documentation and GSX templates were authored in this workspace. The six assets and AGENTS.md were supplied by the owner. No source was transplanted from comparison clients. [Research](research.md) links the exact source trees inspected. The existing [origin](https://github.com/mohammadhejazirad/Tunvexa) supplied baseline fefc53d on main. Development was performed on the local development/linux-supervision branch. No release tag was created.
 
 | Component | Origin | Use |
 |---|---|---|
@@ -40,3 +40,9 @@ Ubuntu resolute OpenConnect 9.12-3.3, 71,984 bytes, SHA-256 `bbb9f251b871b641a27
 The [v26.11.9 source](https://github.com/XTLS/Xray-core/tree/676eaf66f8f05d4d558ee7a74b4736623d3feeb9) has an MPL-2.0 LICENSE. The resolved Go version is v1.260327.1-0.20261109052709-676eaf66f8f0. The stable release commit is the input, without upstream file edits. The isolated module in tools/xray selects Go 1.27.5, x/net v0.65.0, x/crypto v0.61.0, pion/dtls/v3 v3.1.14, klauspost/compress v1.20.5 and grpc v1.85.0. Linux amd64 executable SHA-256 is `c5e23c36992691134dc26681527b92ee31f16fc11d0e19522e30c32ab95c389e` at 32,333,984 bytes. A repeated readonly build matched. Use `make xray-scan` for the optional build, inventory, transport tests and vulnerability checks. Keep the 48-component inventory and module notices in optional-xray separate from the base. Source distribution, nested licenses and dependency compatibility still require release review.
 
 The stock Linux x86_64 ZIP matched the release metadata SHA-256 `b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82`. The unexecuted 35,434,620-byte binary with digest `e87bce586acdb9136aa5b1f1d9c8db9f1ea1d145b6d86368c7f6f662f9f6a66d` produced 15 govulncheck v1.11.0 binary findings across three modules and the Go standard library. That binary is excluded. The scan does not establish exploitability of any specific profile.
+
+## Internal packaging tools
+
+AppImage [type2-runtime 20251108](https://github.com/AppImage/type2-runtime/tree/dd6cebedcbddde9c82f89b011e8e1d40b6e43868) supplied the official x86_64 and aarch64 binaries. Checked release digests and both detached Ed25519 signatures with the release key matching the commit's signing-pubkey.asc. Fingerprint `570C77ACEA40C0F1B758902CBF96CCA56490F695` has no independent owner certification in this environment. See the [pins](../scripts/appimage.py). The MIT LICENSE also names statically linked musl, libfuse, squashfuse, zstd and zlib. Audit their terms, source and current security patches before distribution. The runtime signature covers the runtime only. The project icon is the supplied assets/icon.png.
+
+The package checks used nFPM v2.49.2 through Go module checksums and squashfs-tools 4.7.5. RPM 6.0.1-1build1 and msitools 0.106+repack-2 were extracted to private temporary directories from Ubuntu resolute packages. Package bytes were compared with local apt SHA-256 metadata before extraction. No project code or installer includes these build tools. Their use in the tests confers no distribution approval.

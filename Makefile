@@ -122,3 +122,18 @@ xray-scan: xray
 offline-xray: xray-scan
 	python3 scripts/optional-xray.py "$(OUT)"
 	cd "$(OUT)/optional-xray" && sha256sum --check SHA256SUMS
+
+.PHONY: appimage
+appimage: package
+	test -n "$(APPIMAGE_RUNTIME)"
+	python3 scripts/appimage.py "$(OUT)" "$(APPIMAGE_RUNTIME)"
+	cd "$(OUT)/appimage" && sha256sum --check SHA256SUMS
+
+.PHONY: rpm-test
+rpm-test: package
+	python3 scripts/rpm-test.py "$(OUT)"
+
+.PHONY: msi
+msi: package
+	python3 scripts/msi.py "$(OUT)"
+	cd "$(OUT)/msi" && sha256sum --check SHA256SUMS
