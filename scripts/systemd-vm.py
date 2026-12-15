@@ -218,7 +218,7 @@ def populate(root, out):
 
     put(Path("/etc/protocols"))
     populate_modules(root)
-    for name in ("/usr/bin/ip", "/usr/bin/ss", "/usr/sbin/nft", "/usr/bin/ssh", "/usr/bin/ssh-keygen",
+    for name in ("/usr/bin/getconf", "/usr/bin/ip", "/usr/bin/ss", "/usr/sbin/nft", "/usr/bin/ssh", "/usr/bin/ssh-keygen",
                  "/usr/bin/unshare", "/usr/bin/nsenter", "/usr/lib/x86_64-linux-gnu/libseccomp.so.2", "/usr/lib/x86_64-linux-gnu/libmount.so.1", "/usr/lib/x86_64-linux-gnu/libkmod.so.2",
                  "/usr/lib/x86_64-linux-gnu/libcap.so.2", "/usr/bin/systemctl", "/usr/bin/setpriv", "/usr/lib/systemd/systemd",
                  "/usr/lib/systemd/systemd-executor", "/usr/lib/systemd/systemd-shutdown"):
@@ -231,7 +231,7 @@ def populate(root, out):
     for unit in ("sysinit.target", "basic.target", "sockets.target", "paths.target", "timers.target", "slices.target"):
         put(Path("/usr/lib/systemd/system") / unit)
     for unit in ("default.target", "basic.target", "sockets.target", "timers.target",
-                 "paths.target", "shutdown.target", "app.slice", "session.slice"):
+                 "paths.target", "shutdown.target", "exit.target", "systemd-exit.service", "app.slice", "session.slice"):
         put(Path("/usr/lib/systemd/user") / unit)
     shutil.copyfile(Path("scripts/recovery-guest.sh"), root / "lab/recovery-guest.sh")
     shutil.copyfile(Path("scripts/tunnel-guest.sh"), root / "lab/tunnel-guest.sh")
@@ -319,7 +319,9 @@ def main(out, kernel):
                 for line in data.splitlines():
                     if line.startswith(('{"schema_version"', "systemd ", "TVX_SYSTEMD_", "PASS ", "Verified sing-box")):
                         print(ascii(line)[1:-1])
-        if ("TVX_SYSTEMD_FAIL" in data or "PASS managed tunnel rollback" not in data or data.count("TVX_SYSTEMD_INSTALLED") != 1
+        if ("TVX_SYSTEMD_FAIL" in data or "PASS managed tunnel rollback" not in data
+                or "PASS installed user unit supervised split tunnel" not in data
+                or data.count("PASS measured tunnel") != 6 or data.count("TVX_SYSTEMD_INSTALLED") != 1
                 or data.count("TVX_SYSTEMD_PASS") != 1):
             sys.exit("User manager lab did not pass")
 

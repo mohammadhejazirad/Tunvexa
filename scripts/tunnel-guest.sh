@@ -60,6 +60,42 @@ worker_pid() {
         if [ "$(readlink /proc/"$pid"/exe)" = "$app-core" ]; then echo "$pid"; fi
     done
 }
+# Include waited-for tool processes in the helper cost. The three
+# executables have fixed names without whitespace in /proc/PID/stat.
+ticks() { awk '{print $14+$15+$16+$17}' /proc/"$1"/stat; }
+seconds() { awk '{print $1}' /proc/uptime; }
+measure() {
+    rss=$(awk '/^VmRSS:/ {print $2*1024}' /proc/"$2"/status)
+    test "$rss" -gt 0
+    now=$(ticks "$2")
+    awk -v kind="$1" -v profile="$proto" -v begin="$started" -v end="$ended" -v size="$rss" -v delta="$((now-$3))" -v hz="$hz" '
+        BEGIN {
+            if (end-begin < 10 || delta < 0 || hz <= 0) exit 1
+            printf "PASS measured tunnel %s %s seconds=%.2f rss=%d cpu=%.3f%%\n",profile,kind,end-begin,size,100*delta/hz/(end-begin)
+        }'
+}
+measure_renewal() {
+    helper=$(systemctl show --value -p MainPID 'tunvexa-network@*.service' | awk '$1>1 {print $1}')
+    test "$helper" -gt 1
+    test "$(readlink /proc/"$helper"/exe)" = /usr/libexec/tunvexa-helper
+    hz=$(/usr/bin/getconf CLK_TCK)
+    sample=$(cli status | sed -n 's/.*"verified_at":"\([^"]*\)".*/\1/p')
+    test -n "$sample"
+    started=$(seconds)
+    first=$(ticks "$daemon")
+    second=$(ticks "$helper")
+    third=$(ticks "$new")
+    sleep 11
+    ended=$(seconds)
+    measure daemon "$daemon" "$first"
+    measure helper "$helper" "$second"
+    measure worker "$new" "$third"
+    test "$(worker_pid)" = "$new"
+    renewed=$(cli status | sed -n 's/.*"verified_at":"\([^"]*\)".*/\1/p')
+    test -n "$renewed"
+    test "$sample" != "$renewed"
+    cli status | grep -q '"state":"Connected"'
+}
 for proto in vless vmess; do
     echo "TVX_SYSTEMD_PREPARE_$proto"
     vault=/home/lab/"$proto"
@@ -67,6 +103,13 @@ for proto in vless vmess; do
     upstream=14443
     if [ "$proto" = vmess ]; then
         upstream=14444
+        vault=$HOME/.local/share/tunvexa
+        # The installed unit is byte-identical. Isolate the guest user manager
+        # itself so all its children use the same network as the watchdog.
+        mkdir -p /run/systemd/system/user@1000.service.d
+        printf '[Service]\nNetworkNamespacePath=/proc/%s/ns/net\nSupplementaryGroups=tunvexa-control\n' "$holder" >/run/systemd/system/user@1000.service.d/lab.conf
+        systemctl daemon-reload
+        systemctl restart user@1000.service
         routes='["198.18.1.0/24","2001:db8:1::/64"]'
     fi
     kill -0 "$origin"
@@ -74,9 +117,19 @@ for proto in vless vmess; do
     cli profiles import --stdin </root/"$proto" >/dev/null
     id=$(cli profiles list | sed -n 's/.*"id":"\([a-zA-Z0-9]*\)".*/\1/p')
     test -n "$id"
-    /usr/bin/nsenter -t "$holder" -n /usr/bin/setpriv --reuid=1000 --regid=1000 --groups=1003 --no-new-privs \
-        "$app" daemon run --data-dir "$vault" &
-    daemon=$!
+    if [ "$proto" = vmess ]; then
+        echo TVX_SYSTEMD_TUN_UNIT
+        as_user "$app" service start --user --yes --json
+        daemon=$(as_user systemctl --user show -p MainPID --value tunvexad.service)
+        test "$daemon" -gt 1
+        test "$(readlink /proc/"$daemon"/ns/net)" = "$(readlink /proc/"$holder"/ns/net)"
+        grep -q '^CapEff:[[:space:]]*0000000000000000$' /proc/"$daemon"/status
+        grep -q 'tunvexad.service' /proc/"$daemon"/cgroup
+    else
+        /usr/bin/nsenter -t "$holder" -n /usr/bin/setpriv --reuid=1000 --regid=1000 --groups=1003 --no-new-privs \
+            "$app" daemon run --data-dir "$vault" &
+        daemon=$!
+    fi
     await_state Disconnected
     policy 1400 0
     if [ "$proto" = vless ]; then
@@ -150,6 +203,7 @@ for proto in vless vmess; do
     test "$new" -gt 1 && test "$new" != "$pid"
     as_user /lab/network.test -test.run='^TestServiceTransfer$'
     heartbeat "after-$proto"
+    measure_renewal
     echo "PASS managed $proto TLS, fresh SSH, dual-stack HTTPS and UDP before and after worker SIGKILL"
     if [ "$proto" = vless ]; then
         cli disconnect | grep -q '"state":"Disconnecting"'
@@ -176,10 +230,25 @@ for proto in vless vmess; do
         wait "$daemon"
     else
         kill -9 "$daemon"
-        wait "$daemon" || true
         j=0
         while [ -e "$state/network.json" ] && [ "$j" -lt 80 ]; do sleep .1; j=$((j+1)); done
         safe
+        j=0
+        while [ "$j" -lt 110 ]; do
+            current=$(as_user systemctl --user show -p MainPID --value tunvexad.service)
+            if [ "$current" -gt 1 ] && [ "$current" != "$daemon" ] &&
+                cli status | grep -q '"daemon":true.*"state":"Disconnected"'; then break; fi
+            sleep .1
+            j=$((j+1))
+        done
+        test "$j" -lt 110
+        safe
+        heartbeat restarted-idle
+        as_user "$app" service stop --user --yes --json
+        rm /run/systemd/system/user@1000.service.d/lab.conf
+        systemctl daemon-reload
+        systemctl restart user@1000.service
+        echo "PASS installed user unit supervised split tunnel and restarted idle after SIGKILL"
     fi
     heartbeat "reverted-$proto"
 done
