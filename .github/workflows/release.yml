@@ -1,37 +1,76 @@
-name: Release readiness audit
+name: Protected first release
 on:
+  workflow_run:
+    workflows: [Internal verification]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful protected main CI run containing the approved signed bundle
+        required: true
+        type: string
 permissions:
   contents: read
+  actions: read
 concurrency:
-  group: release-readiness
+  group: tunvexa-first-release
   cancel-in-progress: false
 jobs:
   gates:
+    if: >-
+      github.repository == 'mohammadhejazirad/Tunvexa' &&
+      github.ref == 'refs/heads/main' && github.ref_protected &&
+      vars.TUNVEXA_RELEASE_VERSION == '1.0.0' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event.workflow_run.event == 'push' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.head_sha == github.sha))
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      run: ${{ steps.check.outputs.run }}
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
-          fetch-depth: 0
           persist-credentials: false
-      - name: Enforce protected release prerequisites
+      - name: Require accepted source and a successful push on protected main
+        id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id || github.event.workflow_run.id }}
         run: |
-          test "$GITHUB_REF" = refs/heads/main
-          test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
-          if git rev-parse --verify --quiet refs/tags/v1.0.0; then
-            echo 'The first public tag already exists. Never overwrite it.'
-            exit 1
-          fi
-          test "$(grep -c '^## G[0-9] ' docs/test-plan.md)" -eq 10
-          if grep -F -- '- [ ]' docs/test-plan.md; then
-            echo 'Release blocked by incomplete acceptance criteria.'
-            exit 1
-          fi
-          test "$(cat VERSION)" = 1.0.0
-          test -s LICENSE
-          if grep -qi 'pending owner' LICENSE; then
-            exit 1
-          fi
-  revalidate:
+          set -eu
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]]
+          python3 scripts/release.py
+          test "$(gh api "repos/$GITHUB_REPOSITORY/branches/main" --jq 'select(.protected) | .commit.sha')" = "$GITHUB_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$RUN_ID" |
+            jq -e --arg sha "$GITHUB_SHA" --arg repo "$GITHUB_REPOSITORY" '
+              .path == ".github/workflows/ci.yml" and .head_branch == "main" and
+              .head_repository.full_name == $repo and .head_sha == $sha and
+              .event == "push" and .conclusion == "success"'
+          echo "run=$RUN_ID" >> "$GITHUB_OUTPUT"
+  publish:
     needs: gates
-    uses: ./.github/workflows/package.yml
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: production
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - name: Download only the signed bundle from the accepted run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: approved-tunvexa-1.0.0-${{ github.sha }}
+          path: ${{ runner.temp }}/approved
+          github-token: ${{ github.token }}
+          run-id: ${{ needs.gates.outputs.run }}
+      - name: Verify the owner signature, publish a verified draft and preserve existing tags
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_KEYRING_SHA256: ${{ vars.RELEASE_KEYRING_SHA256 }}
+        run: python3 scripts/release.py --bundle "$RUNNER_TEMP/approved" --publish
