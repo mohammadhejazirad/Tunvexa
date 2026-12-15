@@ -10,6 +10,7 @@ import (
 )
 
 type Runtime struct {
+	Managed     bool
 	Store       Store
 	Core, Probe string
 	Ports       engine.Ports
@@ -50,4 +51,12 @@ func (a Runtime) Run(ctx context.Context, id string, dry bool, emit func(engine.
 	// Keep the KDF cost independent of the proxy memory budget.
 	debug.FreeOSMemory()
 	return spec.Run(ctx, emit)
+}
+
+func (a Runtime) StartManaged(id string, retry bool) (engine.State, error) {
+	out, err := a.Store.Resolve(id)
+	if err != nil {
+		return engine.State{}, err
+	}
+	return engine.StartManaged(engine.Spec{Dir: a.Store.Dir, Out: out, Ports: a.Ports, ID: id, Probe: a.Probe}, retry)
 }

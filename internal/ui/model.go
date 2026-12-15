@@ -216,6 +216,12 @@ func (m *model) connect() tea.Cmd {
 		return m.ask(probe)
 	}
 	m.page = 0
+	if m.runtime.Managed {
+		return m.work("Requesting managed connection...", func(_ context.Context, a app.Runtime) (string, error) {
+			_, e := a.StartManaged(id, false)
+			return "Daemon accepted the request. Check session status.", e
+		})
+	}
 	m.session = true
 	return m.work("Starting proxy...", func(ctx context.Context, r app.Runtime) (string, error) {
 		return "Session ended.", r.Run(ctx, id, false, func(engine.State) {})
@@ -360,6 +366,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if key == "/" {
 			m.page = 1
 			return m, m.ask(filter)
+		}
+		if key == "c" && m.page == 0 && m.runtime.Managed && m.state.Daemon && m.state.Phase == "Connected" {
+			return m, m.work("Disconnecting...", func(_ context.Context, a app.Runtime) (string, error) {
+				_, e := engine.Status(a.Store.Dir, true)
+				return "Disconnect requested.", e
+			})
 		}
 		if key == "c" && m.page == 0 {
 			m.page = 1

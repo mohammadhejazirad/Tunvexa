@@ -49,7 +49,9 @@ tunvexa [options] [command]
   subs remove ID --yes
   run --profile ID --mode proxy --probe HTTPS_URL
   connect ID --mode proxy [--dry-run] [--probe HTTPS_URL]
-  status [--watch] | disconnect
+  daemon run | service status
+  connect --profile ID --daemon --probe HTTPS_URL [--auto-reconnect]
+  status [--watch] | disconnect | reconnect
   config validate | config backup --file NEW_PATH [--encrypted --yes]
   config restore --file ENCRYPTED_BACKUP --yes   (empty workspace only)
   proxy env --shell bash|zsh|fish|powershell
@@ -60,11 +62,13 @@ tunvexa [options] [command]
   --passphrase-file PATH       Private file for automation, 12-4096 bytes
   --core PATH                  Absolute path to the locked tunvexa-core executable
   --socks-port N --http-port N Default loopback ports 10808 and 10809
+  --daemon                     Use an existing user daemon for connections
   --theme midnight|light|native
   --json --non-interactive --ascii --no-color --help
 
 Without a command, a terminal opens the dashboard. Connections run in the
-foreground. Use a user-controlled HTTPS probe without secrets. A dry run or
+foreground unless --daemon is set. A managed start returns Validating.
+Check status for Connected after both probes succeed. Use a user-controlled HTTPS probe without secrets. A dry run or
 profile test without --probe checks the core configuration only. A profile
 test with --probe opens both ports briefly. Subscription DNS checks run
 locally even with --via-proxy. Use --allow-private --yes only for your
@@ -105,7 +109,7 @@ func (o *options) parse(args []string) error {
 			return invalid
 		}
 		switch name {
-		case "check-network", "favorites", "via-proxy", "allow-private", "encrypted", "json", "non-interactive", "no-color", "ascii", "help", "portable", "direct", "stdin", "dry-run", "yes", "watch":
+		case "daemon", "auto-reconnect", "check-network", "favorites", "via-proxy", "allow-private", "encrypted", "json", "non-interactive", "no-color", "ascii", "help", "portable", "direct", "stdin", "dry-run", "yes", "watch":
 			o.flags[name] = "1"
 		case "theme", "group", "format", "tag", "search", "sort", "interval", "timeout", "name", "data-dir", "passphrase-file", "core", "probe", "profile", "shell", "file", "mode", "socks-port", "http-port":
 			if len(args) == 0 || args[0] == "" || strings.HasPrefix(args[0], "--") {
@@ -164,6 +168,7 @@ func (o *options) parse(args []string) error {
 		}
 		o.Core = filepath.Join(filepath.Dir(exe), "tunvexa-core")
 	}
+	o.Managed = o.has("daemon")
 	o.Probe = o.flags["probe"]
 	o.Ports = engine.Ports{SOCKS: 10808, HTTP: 10809}
 	if o.has("http-port") {
@@ -316,6 +321,16 @@ func Main(ctx context.Context, args []string) int {
 			return o.output(nil, e)
 		}
 		return code
+	case "daemon run":
+		if err := engine.Daemon(ctx, o.Store.Dir, o.Core); err != nil {
+			return o.output(nil, err)
+		}
+		return 0
+	case "service status":
+		st, e := engine.Status(o.Store.Dir, false)
+		return o.output(map[string]bool{"running": st.Daemon}, e)
+	case "reconnect":
+		return o.output(engine.Reconnect(o.Store.Dir))
 	case "status", "disconnect":
 		for {
 			state, e := engine.Status(o.Store.Dir, cmd == "disconnect")
@@ -334,7 +349,7 @@ func Main(ctx context.Context, args []string) int {
 		id := o.flags["profile"]
 		if len(words) == 2 && words[0] == "connect" {
 			id = words[1]
-		} else if cmd != "run" || id == "" {
+		} else if id == "" {
 			return o.output(nil, invalid)
 		}
 		if o.has("mode") && o.flags["mode"] != "proxy" {
@@ -345,6 +360,9 @@ func Main(ctx context.Context, args []string) int {
 		}
 		if e := o.unlock(); e != nil {
 			return o.output(nil, e)
+		}
+		if o.Managed {
+			return o.output(o.StartManaged(id, o.has("auto-reconnect")))
 		}
 		e := o.Run(ctx, id, o.has("dry-run"), func(st engine.State) {
 			// Report failure once, with its typed error and unsuccessful envelope.

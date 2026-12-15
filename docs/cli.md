@@ -64,3 +64,19 @@ Profile export defaults to public metadata only. An encrypted single-profile exp
 `doctor --json` inspects local state without sending a network request. Linux reports distribution identifiers, init detection, effective CAP_NET_ADMIN of the current process, and the expected character device identity and access check for /dev/net/tun. An accessible device alone does not establish tunnel readiness. The inspector does not create an interface or change host networking.
 
 `doctor --check-network --probe "$probe" --json` explicitly measures both paths of an existing verified session. The deadline is ten seconds. The command fails if the session is missing, changes during the test, or fails verification. Probe URLs must be HTTPS endpoints controlled by the operator. They must not carry sensitive path components, user information, query parameters or fragments.
+
+## Linux user daemon
+
+Start `tunvexa daemon run` under the account owning the private workspace. This foreground service can be managed by a user service manager. It starts idle and never opens the vault. From a separate terminal in the same workspace use the following commands.
+
+```sh
+tunvexa service status --json
+tunvexa connect --daemon --profile "$id" --probe "$probe" --auto-reconnect
+tunvexa status --watch --json
+tunvexa reconnect
+tunvexa disconnect
+```
+
+The client unlocks the vault and submits one outbound via a private socket. A successful start request returns Validating. Wait for Connected before using the proxy. The supervisor uses its own pinned worker. Explicit reconnect restarts the same profile. Automatic retry is opt-in and limited to five retries with delays of 1, 2, 4, 8 and 16 seconds following connection failures or timeouts. A run lasting two minutes resets the retry budget. Disconnect cancels retries. A service restart requires a fresh unlock and connection request.
+
+Run the dashboard with `--daemon` to submit connections to this service. Quitting the dashboard leaves managed connections running. Press c on an unlocked dashboard to disconnect a connected managed session. A foreground run and a daemon cannot own the same workspace simultaneously.

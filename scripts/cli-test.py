@@ -200,6 +200,50 @@ sys.stdout.buffer.write(conn.getresponse().read())
         assert json.loads(output.splitlines()[-1])["data"]["state"] == "Disconnected"
         assert call("status")["state"] == "Disconnected"
         print("PASS CLI import, dry run, remote hostname, foreground, exec, 32768-byte payload and disconnect")
+
+        daemon_args = [binary, "--data-dir", directory / "storage", "daemon", "run"]
+        process = subprocess.Popen(daemon_args, env=env, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, start_new_session=True)
+        for _ in range(50):
+            if call("service", "status")["running"]:
+                break
+            time.sleep(.1)
+        else:
+            raise TimeoutError("Daemon failed to start")
+        assert call("connect", "--profile", identifier, "--mode", "proxy", "--daemon",
+                    "--auto-reconnect", "--probe", url, "--http-port", str(http_port),
+                    "--socks-port", str(socks))["state"] == "Validating"
+
+        def connected(previous=None):
+            for _ in range(100):
+                session = call("status")
+                if session["state"] == "Connected" and session["connected_at"] != previous:
+                    assert session["daemon"] and session["profile_id"] == identifier
+                    return session["connected_at"]
+                time.sleep(.1)
+            raise TimeoutError("Daemon did not reverify both listeners")
+
+        first = connected()
+        assert call("reconnect")["state"] == "Reconnecting"
+        second = connected(first)
+        children = {int(pid) for source in Path(f"/proc/{process.pid}/task").glob("*/children")
+                    for pid in source.read_text().split()}
+        assert len(children) == 1
+        os.kill(children.pop(), signal.SIGKILL)
+        connected(second)
+        assert call("doctor", "--check-network", "--probe", url)["network_check"]
+        assert call("disconnect")["state"] == "Disconnecting"
+        for _ in range(50):
+            if call("status")["state"] == "Disconnected":
+                break
+            time.sleep(.1)
+        else:
+            raise TimeoutError("Daemon did not return to idle")
+        assert process.poll() is None
+        process.terminate()
+        out, err = process.communicate(timeout=6)
+        assert process.returncode == 0 and not out and not err
+        print("PASS idle daemon, owner IPC, managed connect, manual restart, worker SIGKILL recovery and disconnect")
     finally:
         for child in (peer, process):
             if child is not None and child.poll() is None:

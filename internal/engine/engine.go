@@ -59,6 +59,8 @@ type Traffic struct {
 	Sample   time.Time `json:"sampled_at"`
 }
 type State struct {
+	Daemon      bool         `json:"daemon,omitempty"`
+	FailureCode int          `json:"failure_code,omitempty"`
 	Timings     *Measurement `json:"timings,omitempty"`
 	ConnectedAt time.Time    `json:"connected_at,omitzero"`
 	Traffic     *Traffic     `json:"traffic,omitempty"`
@@ -182,10 +184,17 @@ func (s Spec) Run(parent context.Context, emit func(State)) (err error) {
 		return e
 	}
 	defer closeControl()
+	return s.session(parent, &traffic, func(st State) { current.Store(st); emit(st) })
+}
+
+// session owns one worker attempt. Its caller owns the workspace lock and IPC
+// endpoint, which must remain live during a supervised restart.
+func (s Spec) session(parent context.Context, traffic *atomic.Pointer[Traffic], emit func(State)) (err error) {
+	state := State{Phase: "Validating", ID: s.ID, Ports: s.Ports}
+	traffic.Store(nil)
 	change := func(phase string) {
 		state.Phase = phase
 		state.Traffic = traffic.Load()
-		current.Store(state)
 		emit(state)
 	}
 	change("Validating")

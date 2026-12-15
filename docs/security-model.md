@@ -23,3 +23,9 @@ The foreground control socket is local to the private workspace. Both peers veri
 ## Release blockers
 
 The project needs trusted signing identities and a pinned verification chain, safe archive staging with traversal and size checks, provenance and source audits, private vulnerability reporting, native driver validation and signed update rollback protection. Helpers, remote route changes and SSH watchdog recovery require isolated VM tests with console access. No public install or update entry point exists.
+
+## User service boundary
+
+The Linux supervisor has the same UID as the vault owner. The workspace lock spans retries, including backoff. Both sides check SO_PEERCRED. The control socket is mode 0600 under the private directory. Version 1 accepts only status and stop. Version 2 accepts reconnect or a single canonical start frame limited to 65,536 payload bytes. The daemon validates the outbound again. Executables, arguments, file paths and vault keys are outside the request schema. Other processes under this UID are in the trust boundary.
+
+The daemon keeps the active outbound in memory. It never needs a plaintext passphrase file at boot and starts disconnected after a daemon crash or reboot. The caller must authorize a new session. Go strings and garbage-collected copies cannot be reliably scrubbed. The systemd user unit disables core dumps and privilege escalation. No machine-wide service is enabled by the build.

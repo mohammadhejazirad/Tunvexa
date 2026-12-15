@@ -66,8 +66,28 @@ func FuzzControl(f *testing.F) {
 			t.Fatal("malformed request accepted")
 		}
 		s, e := readState(bytes.NewReader(b))
-		if e == nil && (s.Ports.Validate() != nil || s.ID == "" || len(b) > 2048 || s.Phase == "Connected" && s.Verified.IsZero()) {
+		if e == nil && (!validStateIdentity(s) || len(b) > 2048 || s.Phase == "Connected" && s.Verified.IsZero()) {
 			t.Fatal("malformed state accepted")
 		}
 	})
+}
+
+func TestStartFrames(t *testing.T) {
+	r := startRequest{ID: "abc", Ports: Ports{10808, 10809}, Probe: "https://origin.invalid"}
+	r.Out.Type, r.Out.Server, r.Out.Port = "http", "127.0.0.1", 8080
+	b, _ := json.Marshal(r)
+	if _, ok := decodeStart(b); !ok {
+		t.Fatal("valid start refused")
+	}
+	for _, bad := range [][]byte{
+		nil, bytes.Repeat([]byte("X"), maxStart+1), append(b, 'x'),
+		bytes.Replace(b, []byte("abc"), []byte("../abc"), 1),
+		bytes.Replace(b, []byte("https:"), []byte("http:"), 1),
+		bytes.Replace(b, []byte("{"), []byte(`{"ID":"def",`), 1),
+		bytes.Replace(b, []byte("{"), []byte(`{"exec":"untrusted",`), 1),
+	} {
+		if _, ok := decodeStart(bad); ok {
+			t.Fatal("unsafe start frame")
+		}
+	}
 }

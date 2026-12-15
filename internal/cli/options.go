@@ -16,13 +16,19 @@ func (o *options) validate() error {
 		command = strings.Join(o.words[:2], " ")
 	}
 	allowed := map[string]string{
-		"": "probe theme", "exec": "", "config backup": "file encrypted yes", "config restore": "file yes", "config validate": "", "version": "", "doctor": "check-network probe", "engines verify": "",
+		"": "probe theme daemon", "exec": "", "config backup": "file encrypted yes", "config restore": "file yes", "config validate": "", "version": "", "doctor": "check-network probe", "engines verify": "",
 		"profiles list": "search group tag sort favorites", "profiles show": "", "profiles import": "stdin file dry-run format group",
 		"profiles add": "stdin file dry-run format group", "profiles clone": "name", "profiles tag": "name", "profiles group": "name",
 		"profiles export": "file encrypted yes", "profiles edit": "file stdin format yes", "profiles favorite": "",
 		"profiles rename": "name", "profiles delete": "yes", "profiles test": "probe",
 		"subs list": "", "subs add": "name stdin direct via-proxy allow-private yes interval timeout group format", "subs show": "", "subs refresh": "direct via-proxy dry-run", "subs watch": "direct via-proxy", "subs remove": "yes",
-		"run": "profile mode probe dry-run", "connect": "mode probe dry-run", "proxy env": "shell", "status": "watch", "disconnect": "",
+		"run": "profile mode probe dry-run", "daemon run": "", "reconnect": "", "service status": "", "connect": "profile mode probe dry-run daemon auto-reconnect", "proxy env": "shell", "status": "watch", "disconnect": "",
+	}
+	if command == "connect" && (o.has("profile") == (len(o.words) == 2) || o.has("auto-reconnect") && !o.has("daemon") || o.has("daemon") && (o.has("dry-run") || o.has("core") || o.flags["mode"] == "tunnel")) {
+		return invalid
+	}
+	if command == "daemon run" && (o.has("passphrase-file") || o.has("socks-port") || o.has("http-port")) {
+		return invalid
 	}
 	local, ok := allowed[command]
 	if !ok {

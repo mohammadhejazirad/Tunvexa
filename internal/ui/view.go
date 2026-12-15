@@ -132,6 +132,9 @@ func (m *model) content(w, h int) []string {
 			color = warning
 		}
 		rows = []string{m.paint(strings.ToUpper(phase), color, surface, true) + "   /   PROXY MODE"}
+		if m.state.Daemon {
+			rows[0] += "   /   DAEMON"
+		}
 		if active {
 			rows = append(rows, "Proxy connected - apps must use proxy")
 			for _, p := range m.list.Profiles {
