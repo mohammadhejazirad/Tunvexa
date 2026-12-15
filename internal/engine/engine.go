@@ -76,6 +76,7 @@ type Traffic struct {
 	Sample   time.Time `json:"sampled_at"`
 }
 type State struct {
+	Tunnel      string       `json:"tunnel_interface,omitempty"`
 	Xray        bool         `json:"xray,omitempty"`
 	Daemon      bool         `json:"daemon,omitempty"`
 	FailureCode int          `json:"failure_code,omitempty"`

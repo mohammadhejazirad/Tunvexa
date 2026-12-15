@@ -149,27 +149,39 @@ func (m *model) content(w, h int) []string {
 		} else if phase != "Disconnected" {
 			color = warning
 		}
-		rows = []string{m.paint(strings.ToUpper(phase), color, surface, true) + "   /   PROXY MODE"}
+		mode := "PROXY MODE"
+		if m.state.Tunnel != "" {
+			mode = "TUNNEL MODE"
+		}
+		rows = []string{m.paint(strings.ToUpper(phase), color, surface, true) + "   /   " + mode}
 		if m.state.Daemon {
 			rows[0] += "   /   DAEMON"
 		}
 		if active {
-			rows = append(rows, "Proxy connected - apps must use proxy")
+			if m.state.Tunnel != "" {
+				rows = append(rows, "Network lease verified on "+m.state.Tunnel)
+			} else {
+				rows = append(rows, "Proxy connected - apps must use proxy")
+			}
 			for _, p := range m.list.Profiles {
 				if p.ID == m.state.ID {
 					rows = append(rows, m.plain(p.Label)+" / "+strings.ToUpper(p.Protocol))
 					break
 				}
 			}
-			rows = append(rows, fmt.Sprintf("Dual HTTPS check  %d ms   %s UTC", m.state.ProbeMS, m.state.Verified.Format("15:04:05")))
-			egress := m.list.Egress(m.state, m.ascii || m.mono)
-			if egress == "" {
-				egress = "Public IP: Not tested"
-				if !m.state.Ports.Authenticated && !m.session && !m.locked {
-					egress += "   g Refresh through proxy"
+			if m.state.Tunnel != "" {
+				rows = append(rows, "IPv4 and IPv6 HTTPS   "+m.state.Verified.Format("15:04:05 UTC"))
+			} else {
+				rows = append(rows, fmt.Sprintf("Dual HTTPS check  %d ms   %s UTC", m.state.ProbeMS, m.state.Verified.Format("15:04:05")))
+				egress := m.list.Egress(m.state, m.ascii || m.mono)
+				if egress == "" {
+					egress = "Public IP: Not tested"
+					if !m.state.Ports.Authenticated && !m.session && !m.locked {
+						egress += "   g Refresh through proxy"
+					}
 				}
+				rows = append(rows, egress)
 			}
-			rows = append(rows, egress)
 			if !m.state.ConnectedAt.IsZero() {
 				name := "sing-box " + engine.Version
 				if m.state.Xray {
@@ -177,6 +189,17 @@ func (m *model) content(w, h int) []string {
 				}
 				rows = append(rows, name+"   /   Uptime "+time.Since(m.state.ConnectedAt).Truncate(time.Second).String())
 			}
+		} else if m.state.Tunnel != "" {
+			hint := "Waiting for the network service."
+			switch phase {
+			case "Failed":
+				hint = "Check recovery before retrying."
+			case "Disconnecting":
+				hint = "Waiting for network rollback."
+			case "Verifying":
+				hint = "Keep SSH active and open a fresh login."
+			}
+			rows = append(rows, hint)
 		} else if m.locked {
 			rows = append(rows, "", "Welcome to Tunvexa.", "Press u to create or unlock your vault.")
 		} else {
@@ -194,6 +217,11 @@ func (m *model) content(w, h int) []string {
 			label += " / AUTH"
 		}
 		scope := []string{"No route or DNS changes.", "Apps must use the proxy."}
+		if m.state.Tunnel != "" {
+			label = "TUNNEL INTERFACE"
+			endpoints = []string{m.state.Tunnel, "No local proxy listeners."}
+			scope = []string{"Service-managed routes.", "No always-on protection."}
+		}
 		if w >= 68 && h >= 19 {
 			top := m.panel("SESSION", rows, w, 7)
 			left := m.panel(label, endpoints, w/2-1, 5)
@@ -375,6 +403,9 @@ func (m *model) View() tea.View {
 	note := m.notice
 	if note == "" {
 		note = "Local proxy only. No telemetry."
+		if m.state.Tunnel != "" {
+			note = "Tunnel Mode requires live SSH management."
+		}
 	}
 	if m.session && m.state.Phase == "Connected" {
 		note = "Verified through SOCKS and HTTP. Press c to disconnect."

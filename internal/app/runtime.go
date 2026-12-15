@@ -7,6 +7,7 @@ import (
 
 	"tunvexa/internal/domain"
 	"tunvexa/internal/engine"
+	"tunvexa/internal/network"
 	"tunvexa/internal/profiles"
 	"tunvexa/internal/storage"
 )
@@ -74,4 +75,26 @@ func (a Runtime) connection(id string) (profiles.Outbound, string, error) {
 		}
 	}
 	return out, binding, err
+}
+
+func (a Runtime) TunnelPlan(ctx context.Context, id string) (network.Plan, error) {
+	out, err := a.Store.Resolve(id)
+	if err != nil {
+		return network.Plan{}, err
+	}
+	return network.ReviewTunnel(ctx, out)
+}
+func (a Runtime) StartTunnel(ctx context.Context, id, plan string, retry bool) (engine.State, error) {
+	out, err := a.Store.Resolve(id)
+	if err != nil {
+		return engine.State{}, err
+	}
+	current, e := network.ReviewTunnel(ctx, out)
+	if e != nil {
+		return engine.State{}, e
+	}
+	if current.Approval == "" || current.Approval != plan {
+		return engine.State{}, domain.Fail(domain.Policy, "Tunnel plan changed. Review a fresh dry run before activation.")
+	}
+	return engine.StartTunnel(a.Store.Dir, id, plan, out, retry)
 }

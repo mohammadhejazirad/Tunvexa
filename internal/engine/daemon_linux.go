@@ -100,7 +100,9 @@ func Daemon(ctx context.Context, dir, core string) error {
 			return
 		}
 		st := current.Load().(State)
-		st.Traffic = traffic.Load()
+		if st.Tunnel == "" {
+			st.Traffic = traffic.Load()
+		}
 		switch {
 		case len(b) == 2 && b[0] == 1 && b[1] == 1:
 		case len(b) == 2 && b[0] == 1 && b[1] == 2:
@@ -113,7 +115,7 @@ func Daemon(ctx context.Context, dir, core string) error {
 				return
 			}
 		case len(b) == 2 && b[0] == 2 && b[1] == 2:
-			if done == nil || closed(done) || st.Phase != "Connected" {
+			if done == nil || closed(done) || st.Tunnel != "" || st.Phase != "Connected" {
 				return
 			}
 			select {
@@ -122,6 +124,28 @@ func Daemon(ctx context.Context, dir, core string) error {
 			default:
 				return
 			}
+		case b[0] == 2 && b[1] == 3:
+			if done != nil && !closed(done) {
+				return
+			}
+			r, ok := decodeTunnel(b[2:])
+			if !ok || storage.WriteIntent(dir, "") != nil {
+				return
+			}
+			guard = &restoreGuard{dir: dir}
+			if stop != nil {
+				stop()
+			}
+			var child context.Context
+			child, stop = context.WithCancel(ctx)
+			done = make(chan struct{})
+			restart = nil
+			st = State{Daemon: true, ID: r.ID, Tunnel: profiles.Device, Phase: "Validating"}
+			current.Store(st)
+			go func(finished chan struct{}) {
+				defer close(finished)
+				r.supervise(child, core, func(s State) { current.Store(s) })
+			}(done)
 		case b[0] == 2 && b[1] == 1:
 			if done != nil && !closed(done) {
 				return

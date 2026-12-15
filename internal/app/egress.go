@@ -17,7 +17,7 @@ type egress struct {
 }
 
 func (e *egress) valid(st engine.State, now time.Time) bool {
-	return e != nil && st.Phase == "Connected" && !st.Ports.Authenticated && st.ID != "" &&
+	return e != nil && st.Phase == "Connected" && st.Tunnel == "" && !st.Ports.Authenticated && st.ID != "" &&
 		st.ID == e.Profile && !st.ConnectedAt.IsZero() && st.ConnectedAt.Equal(e.ConnectedAt) &&
 		st.Ports == e.Ports && !e.Report.Checked.Before(e.ConnectedAt) &&
 		!now.Before(e.Report.Checked) && now.Sub(e.Report.Checked) < 5*time.Minute &&
@@ -37,7 +37,7 @@ var changed = domain.Fail(domain.Connection, "Proxy session changed during the I
 func (s Store) PublicIP(ctx context.Context, refresh, ascii bool) (ipdetect.Report, error) {
 	var empty ipdetect.Report
 	st, err := engine.Status(s.Dir, false)
-	if err != nil || st.Phase != "Connected" || st.Ports.Authenticated {
+	if err != nil || st.Phase != "Connected" || st.Tunnel != "" || st.Ports.Authenticated {
 		return empty, domain.Fail(domain.Connection, "IP checks require a verified proxy without local authentication. No direct request was sent.")
 	}
 	// Unlock the vault before sending any request.

@@ -107,3 +107,18 @@ func TestCLI(t *testing.T) {
 	run(0, "", "profiles", "delete", id, "--yes")
 	run(2, "", "profiles", "show", id)
 }
+
+func TestTunnelApprovalFlags(t *testing.T) {
+	for _, args := range []string{
+		"connect abc --mode proxy --yes", "connect abc --mode proxy --plan id",
+		"connect abc --mode tunnel --yes", "connect abc --mode tunnel --daemon --dry-run --yes",
+		"connect abc --mode tunnel --daemon --dry-run --auto-reconnect",
+		"connect abc --mode tunnel --daemon --core /bin/false",
+		"connect abc --mode tunnel --daemon --auth-file cred",
+		"connect abc --mode tunnel --daemon --portable --data-dir /tmp",
+		"connect abc --mode tunnel --daemon --probe https://invalid.test/"} {
+		if new(options).parse(strings.Fields(args)) == nil {
+			t.Errorf("accepted %s", args)
+		}
+	}
+}

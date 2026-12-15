@@ -82,3 +82,18 @@ func TestKeys(t *testing.T) {
 		t.Fatal("search")
 	}
 }
+
+func TestTunnelDashboard(t *testing.T) {
+	for _, phase := range []string{"Verifying", "Connected", "Disconnecting", "Failed"} {
+		m := model{ctx: t.Context(), w: 100, h: 28, mono: true, ascii: true, state: engine.State{Phase: phase, Tunnel: "tvx0", Daemon: true, Verified: time.Now()}}
+		view := m.View().Content
+		if !strings.Contains(view, "TUNNEL MODE") || !strings.Contains(view, "tvx0") {
+			t.Fatal(view)
+		}
+		for _, stale := range []string{"Proxy connected", "SOCKS5", "No route or DNS changes", "Local proxy only", "g Refresh", "127.0.0.1:0"} {
+			if strings.Contains(view, stale) {
+				t.Fatal(phase, stale)
+			}
+		}
+	}
+}

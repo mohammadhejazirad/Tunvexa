@@ -591,7 +591,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if key == "v" && m.page == 9 {
 			return m, m.clipboardImport()
 		}
-		if key == "g" && m.page == 0 && m.state.Phase == "Connected" {
+		if key == "g" && m.page == 0 && m.state.Phase == "Connected" && m.state.Tunnel == "" {
 			if m.state.Ports.Authenticated {
 				m.notice = "IP checks do not support an authenticated local proxy."
 				return m, nil

@@ -14,6 +14,7 @@ import (
 
 	"golang.org/x/sys/unix"
 	"tunvexa/internal/domain"
+	"tunvexa/internal/profiles"
 )
 
 const socketName = "foreground.sock"
@@ -178,6 +179,9 @@ func readState(r io.Reader) (State, error) {
 }
 
 func validStateIdentity(st State) bool {
+	if st.Tunnel != "" {
+		return st.Tunnel == profiles.Device && st.Daemon && !st.Xray && validID(st.ID) && st.Ports == (Ports{}) && st.Timings == nil && st.ProbeMS == 0 && st.Phase != "Disconnected"
+	}
 	if st.Daemon && st.Phase == "Disconnected" && st.ID == "" && st.Ports == (Ports{}) {
 		return true
 	}

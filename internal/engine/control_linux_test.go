@@ -98,3 +98,24 @@ func TestStartFrames(t *testing.T) {
 		}
 	}
 }
+
+func TestTunnelStateIdentity(t *testing.T) {
+	state := State{Phase: "Verifying", Tunnel: "tvx0", ID: "abc", Daemon: true}
+	data, _ := json.Marshal(state)
+	if _, err := readState(bytes.NewReader(data)); err != nil {
+		t.Fatal(err)
+	}
+	for _, alter := range []func(*State){
+		func(s *State) { s.Ports = Ports{SOCKS: 10808, HTTP: 10809} },
+		func(s *State) { s.Daemon = false }, func(s *State) { s.Tunnel = "eth0" },
+		func(s *State) { s.Xray = true }, func(s *State) { s.ProbeMS = 1 },
+		func(s *State) { s.Phase = "Connected" }, func(s *State) { s.Phase = "Disconnected" },
+	} {
+		next := state
+		alter(&next)
+		b, _ := json.Marshal(next)
+		if _, err := readState(bytes.NewReader(b)); err == nil {
+			t.Fatal("accepted mixed or invalid tunnel state")
+		}
+	}
+}

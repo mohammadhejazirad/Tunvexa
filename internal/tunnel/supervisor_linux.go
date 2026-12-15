@@ -22,6 +22,7 @@ import (
 
 	"golang.org/x/sys/unix"
 	"tunvexa/internal/domain"
+	"tunvexa/internal/network"
 	"tunvexa/internal/profiles"
 )
 
@@ -39,6 +40,7 @@ type Session struct {
 	Request        profiles.Request
 	IPv4, IPv6     netip.AddrPort
 	AutoReconnect  bool
+	LiveCounters   bool
 	Confirm        func(context.Context) error
 }
 
@@ -46,25 +48,30 @@ type State struct {
 	Phase            string
 	WorkerPID        int
 	Generation       int
-	Verified         time.Time
+	Verified, Sample time.Time
 	Upload, Download uint64
 }
 
-func (s Session) valid() bool {
-	if s.Worker == nil || s.Device == nil || s.Confirm == nil || s.Request.MTU == 0 ||
-		os.Getuid() == 0 || os.Getuid() != os.Geteuid() || os.Getgid() != os.Getegid() {
+// Confined is checked before asking the service to change networking and
+// again before every worker launch and health probe.
+func Confined() bool {
+	if os.Getuid() == 0 || os.Getuid() != os.Geteuid() || os.Getgid() != os.Getegid() {
 		return false
 	}
 	if enabled, err := unix.PrctlRetInt(unix.PR_GET_NO_NEW_PRIVS, 0, 0, 0, 0); err != nil || enabled != 1 {
 		return false
 	}
-	server, err := netip.ParseAddr(s.Request.Out.Server)
-	if err != nil || server.Zone() != "" || server.Is4In6() {
-		return false
-	}
 	header := unix.CapUserHeader{Version: unix.LINUX_CAPABILITY_VERSION_3}
 	var caps [2]unix.CapUserData
-	if unix.Capget(&header, &caps[0]) != nil || caps != [2]unix.CapUserData{} {
+	return unix.Capget(&header, &caps[0]) == nil && caps == [2]unix.CapUserData{}
+}
+
+func (s Session) valid() bool {
+	if s.Worker == nil || s.Device == nil || s.Confirm == nil || s.Request.MTU == 0 || !Confined() {
+		return false
+	}
+	server, err := netip.ParseAddr(s.Request.Out.Server)
+	if err != nil || server.Zone() != "" || server.Is4In6() {
 		return false
 	}
 	for i, target := range []netip.AddrPort{s.IPv4, s.IPv6} {
@@ -114,7 +121,11 @@ func (s Session) health(ctx context.Context) error {
 			return lost
 		}
 	}
-	if s.Confirm(ctx) != nil || ctx.Err() != nil {
+	err := s.Confirm(ctx)
+	if errors.Is(err, network.ErrAwaitingManagement) && ctx.Err() == nil {
+		return err
+	}
+	if err != nil || ctx.Err() != nil {
 		return revoked
 	}
 	return nil
@@ -192,7 +203,15 @@ func (s Session) attempt(parent context.Context, config []byte, state *State, em
 		return lost
 	}
 	ready, done := make(chan struct{}), make(chan struct{})
-	var latest atomic.Pointer[[2]uint64]
+	type reading struct {
+		frame [2]uint64
+		at    time.Time
+	}
+	var updates chan struct{}
+	if s.LiveCounters {
+		updates = make(chan struct{}, 1)
+	}
+	var latest atomic.Pointer[reading]
 	go func() {
 		defer close(done)
 		for {
@@ -200,8 +219,13 @@ func (s Session) attempt(parent context.Context, config []byte, state *State, em
 			if binary.Read(stream, binary.BigEndian, &frame) != nil {
 				break
 			}
-			if latest.Swap(&frame) == nil {
+			if latest.Swap(&reading{frame, time.Now().UTC()}) == nil {
 				close(ready)
+			} else {
+				select {
+				case updates <- struct{}{}:
+				default:
+				}
 			}
 		}
 		cancel()
@@ -222,6 +246,14 @@ func (s Session) attempt(parent context.Context, config []byte, state *State, em
 		check, stop := context.WithTimeout(ctx, 6*time.Second)
 		err = s.health(check)
 		stop()
+		if errors.Is(err, network.ErrAwaitingManagement) {
+			select {
+			case <-ctx.Done():
+				return lost
+			case <-time.After(time.Second):
+				continue
+			}
+		}
 		if err != nil {
 			return err
 		}
@@ -231,12 +263,27 @@ func (s Session) attempt(parent context.Context, config []byte, state *State, em
 		state.Verified = time.Now().UTC()
 		state.Phase = "Connected"
 		sample := latest.Load()
-		state.Upload, state.Download = sample[0], sample[1]
+		state.Sample = sample.at
+		state.Upload, state.Download = sample.frame[0], sample.frame[1]
 		emit(*state)
-		select {
-		case <-ctx.Done():
-			return lost
-		case <-time.After(10 * time.Second):
+		// A counter frame must never advance the health timestamp or
+		// postpone verification. The worker emits at most one per second.
+		renew := time.After(10 * time.Second)
+	wait:
+		for {
+			select {
+			case <-ctx.Done():
+				return lost
+			case <-renew:
+				break wait
+			case <-updates:
+				next := latest.Load()
+				if ctx.Err() == nil && next.at.After(state.Sample) {
+					state.Sample = next.at
+					state.Upload, state.Download = next.frame[0], next.frame[1]
+					emit(*state)
+				}
+			}
 		}
 	}
 }

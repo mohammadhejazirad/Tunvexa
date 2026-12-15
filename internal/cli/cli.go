@@ -59,6 +59,10 @@ tunvexa [options] [command]
   run --profile ID --mode proxy --probe HTTPS_URL
   connect ID --mode proxy [--dry-run] [--probe HTTPS_URL]
   routing show | connect ID --mode tunnel --dry-run
+  connect ID --mode tunnel --daemon --dry-run
+  connect ID --mode tunnel --daemon --plan ID --yes [--auto-reconnect]
+      Requires the approved Linux service and a live SSH management path.
+      Keep SSH active and open a second login during verification.
   recover --yes                Request installed Linux network recovery
   daemon run | service status
   service start|stop|restart|enable|disable --user --yes
@@ -131,7 +135,7 @@ func (o *options) parse(args []string) error {
 		switch name {
 		case "user", "daemon", "auto-reconnect", "check-network", "favorites", "via-proxy", "allow-private", "encrypted", "json", "non-interactive", "no-color", "ascii", "help", "portable", "direct", "stdin", "dry-run", "yes", "watch", "clipboard", "keep-profiles", "refresh":
 			o.flags[name] = "1"
-		case "engine", "listen", "mixed-port", "auth-file", "theme", "group", "format", "tag", "search", "sort", "interval", "timeout", "name", "value", "data-dir", "passphrase-file", "core", "probe", "profile", "shell", "file", "mode", "socks-port", "http-port":
+		case "plan", "engine", "listen", "mixed-port", "auth-file", "theme", "group", "format", "tag", "search", "sort", "interval", "timeout", "name", "value", "data-dir", "passphrase-file", "core", "probe", "profile", "shell", "file", "mode", "socks-port", "http-port":
 			if len(args) == 0 || args[0] == "" || strings.HasPrefix(args[0], "--") {
 				return invalid
 			}
@@ -250,7 +254,15 @@ func (o *options) output(value any, err error) int {
 	} else if s, ok := value.(string); ok {
 		fmt.Println(strings.TrimSuffix(s, "\n"))
 	} else if st, ok := value.(engine.State); ok {
-		if st.Phase == "Connected" {
+		if st.Tunnel != "" {
+			fmt.Println("Tunnel Mode", st.Tunnel, st.Phase)
+			if st.Phase == "Verifying" {
+				fmt.Println("Keep SSH active and open a fresh login from the same address.")
+			}
+			if st.Phase == "Failed" {
+				fmt.Println("Check network recovery and the approved policy before retrying.")
+			}
+		} else if st.Phase == "Connected" {
 			fmt.Println("Proxy connected — apps must use proxy")
 			fmt.Println(st.Ports.URLs())
 			if st.Ports.Authenticated {
@@ -468,6 +480,18 @@ func Main(ctx context.Context, args []string) int {
 			id = words[1]
 		} else if id == "" {
 			return o.output(nil, invalid)
+		}
+		if o.flags["mode"] == "tunnel" && o.Managed {
+			if !o.has("dry-run") && (!o.has("yes") || !o.has("plan")) {
+				return o.output(nil, domain.Fail(domain.Permission, "Review the service dry run and confirm with --plan ID --yes."))
+			}
+			if e := o.unlock(); e != nil {
+				return o.output(nil, e)
+			}
+			if o.has("dry-run") {
+				return o.output(o.TunnelPlan(ctx, id))
+			}
+			return o.output(o.StartTunnel(ctx, id, o.flags["plan"], o.has("auto-reconnect")))
 		}
 		if o.flags["mode"] == "tunnel" && o.has("dry-run") {
 			if e := o.unlock(); e != nil {

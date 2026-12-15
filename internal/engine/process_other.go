@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"sync/atomic"
+	"tunvexa/internal/profiles"
 )
 
 func openCore(string) (*os.File, error) { return nil, unavailable }
@@ -28,3 +29,7 @@ func verifyOpenVPN() bool { return false }
 
 func verifyOpenConnect() bool           { return false }
 func openXray(string) (*os.File, error) { return nil, unavailable }
+
+func StartTunnel(string, string, string, profiles.Outbound, bool) (State, error) {
+	return State{}, unavailable
+}
