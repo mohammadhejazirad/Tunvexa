@@ -1,5 +1,5 @@
- TUNVEXA   /   Connect. Route. Protect.                                              INTERNAL BUILD 
-                                                                                                    
+ TUNVEXA   /   Connect. Route. Protect.                                              INTERNAL BUILD
+
  +- WORKSPACE -----------+ +- SESSION ------------------------------------------------------------+
  | > 01   Dashboard      | | DISCONNECTED   /   PROXY MODE                                        |
  |                       | |                                                                      |
@@ -11,17 +11,17 @@
  |                       | | SOCKS5    127.0.0.1:10808       | | No route or DNS changes.         |
  |   05   Help           | | HTTP      127.0.0.1:10809       | | Apps must use the proxy.         |
  |                       | |                                 | |                                  |
- |                       | +---------------------------------+ +----------------------------------+
+ |   06   Routing & DNS  | +---------------------------------+ +----------------------------------+
  |                       | +- QUICK ACTIONS ------------------------------------------------------+
- |                       | | u Create or unlock vault      d Local checks and setup               |
+ |   07   Engine Manager | | u Create or unlock vault      d Local checks and setup               |
  |                       | | ? Keyboard help                                                      |
+ |   08   Settings       | |                                                                      |
  |                       | |                                                                      |
- |                       | |                                                                      |
- |                       | |                                                                      |
+ |   09   Logs           | |                                                                      |
  |                       | |                                                                      |
  | Vault locked          | |                                                                      |
  | Local workspace       | |                                                                      |
  |                       | |                                                                      |
  +-----------------------+ +----------------------------------------------------------------------+
- Local proxy only. No telemetry.                                                                   
- Tab Navigate   Enter Select   d Doctor   ? Help   q Quit                                          
+ Local proxy only. No telemetry.
+ Tab Navigate   Ctrl+P Commands   d Doctor   ? Help   q Quit

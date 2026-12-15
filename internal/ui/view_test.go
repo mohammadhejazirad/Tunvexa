@@ -33,6 +33,11 @@ func TestLayouts(t *testing.T) {
 				}
 				if mono && m.w == 100 && p == 0 {
 					const path = "testdata/dashboard.txt"
+					lines := strings.Split(content, "\n")
+					for i := range lines {
+						lines[i] = strings.TrimRight(lines[i], " ")
+					}
+					content = strings.Join(lines, "\n")
 					if os.Getenv("UPDATE_GOLDEN") == "1" {
 						if e := os.WriteFile(path, []byte(content+"\n"), 0644); e != nil {
 							t.Fatal(e)

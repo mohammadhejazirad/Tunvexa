@@ -5,6 +5,8 @@ package ui
 import (
 	"context"
 	"fmt"
+	"path/filepath"
+	"strings"
 	"time"
 
 	"charm.land/bubbles/v2/textinput"
@@ -18,9 +20,10 @@ import (
 	"tunvexa/internal/ui/wizard"
 )
 
-var pages = []string{"Dashboard", "Profiles", "Subscriptions", "Diagnostics", "Help"}
+var pages = []string{"Dashboard", "Profiles", "Subscriptions", "Diagnostics", "Help", "Routing & DNS", "Engine Manager", "Settings", "Logs"}
 
 type model struct {
+	navigation
 	ctx                            context.Context
 	runtime                        app.Runtime
 	w, h, page, row                int
@@ -172,6 +175,8 @@ func (m *model) submit() tea.Cmd {
 		return nil
 	}
 	switch label {
+	case portsField:
+		m.setPorts(value)
 	case unlock:
 		m.runtime.Store.Pass = []byte(value)
 		return m.work("Unlocking...", nil)
@@ -187,7 +192,8 @@ func (m *model) submit() tea.Cmd {
 				return "", e
 			}
 			defer clear(data)
-			diff, e := a.Store.Import(data, false)
+			format := map[string]string{".conf": "wireguard", ".ovpn": "openvpn", ".anyconnect": "anyconnect"}[strings.ToLower(filepath.Ext(value))]
+			diff, e := a.Store.ImportAs(data, false, format, "")
 			return fmt.Sprintf("%d added, %d duplicates.", diff.Added, diff.Duplicates), e
 		})
 	case filter:
@@ -223,8 +229,9 @@ func (m *model) connect() tea.Cmd {
 	}
 	m.page = 0
 	if m.runtime.Managed {
+		retry := m.retry
 		return m.work("Requesting managed connection...", func(_ context.Context, a app.Runtime) (string, error) {
-			_, e := a.StartManaged(id, false)
+			_, e := a.StartManaged(id, retry)
 			return "Daemon accepted the request. Check session status.", e
 		})
 	}
@@ -242,9 +249,32 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.input.SetWidth(max(10, min(m.w-10, 52)))
 		}
 		return m, nil
+	case inspection:
+		if v.page == 5 || v.page == 6 {
+			m.reports[v.page-5] = v.rows
+			m.pending[v.page-5] = false
+		}
+		return m, nil
+	case tea.MouseClickMsg:
+		if m.mouse && m.field == "" && v.Button == tea.MouseLeft && m.w >= 100 && m.h >= 28 && v.X >= 1 && v.X <= 25 && v.Y >= 3 && (v.Y-3)%2 == 0 && (v.Y-3)/2 < len(pages) {
+			return m, m.navigate((v.Y - 3) / 2)
+		}
+		return m, nil
+	case tea.MouseWheelMsg:
+		if m.mouse && m.field == "" && (v.Button == tea.MouseWheelDown || v.Button == tea.MouseWheelUp) {
+			key := 'j'
+			if v.Button == tea.MouseWheelUp {
+				key = 'k'
+			}
+			return m.Update(tea.KeyPressMsg{Code: key, Text: string(key)})
+		}
+		return m, nil
 	case tick:
 		return m, m.poll()
 	case status:
+		if m.state.Phase != v.Phase {
+			m.logEvent(v.Phase)
+		}
 		m.observe(engine.State(v))
 		return m, tea.Tick(time.Second, func(time.Time) tea.Msg { return tick{} })
 	case update:
@@ -255,6 +285,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		if v.err != nil {
 			m.notice = domain.Public(v.err).Message
+			m.logEvent(fmt.Sprintf("Operation failed (code %d)", domain.Public(v.err).Code))
 			if m.locked {
 				clear(m.runtime.Store.Pass)
 				m.runtime.Store.Pass = nil
@@ -279,6 +310,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				m.input = textinput.Model{}
 				return m, nil
 			case "enter":
+				if m.field == commands {
+					return m, m.chooseCommand()
+				}
 				return m, m.submit()
 			}
 		}
@@ -311,6 +345,40 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.w < 60 || m.h < 16 {
 		return m, nil
 	}
+	if key == "ctrl+p" && m.cancel == nil {
+		return m, m.ask(commands)
+	}
+	if (m.page == 5 || m.page == 6) && (key == "r" || key == "enter") {
+		return m, m.navigate(m.page)
+	}
+	if m.page == 8 && key == "x" {
+		m.events = nil
+		return m, nil
+	}
+	if m.page == 7 {
+		switch key {
+		case "m":
+			m.mouse = !m.mouse
+			return m, nil
+		case "r":
+			m.reduce = !m.reduce
+			return m, nil
+		case "a":
+			m.ascii = !m.ascii
+			return m, nil
+		case "p":
+			if m.cancel != nil || m.state.Phase != "Disconnected" {
+				m.notice = "Disconnect before changing listener ports."
+				return m, nil
+			}
+			return m, m.ask(portsField)
+		case "b":
+			if m.runtime.Managed {
+				m.retry = !m.retry
+			}
+			return m, nil
+		}
+	}
 	switch key {
 	case "t":
 		if m.mono {
@@ -319,15 +387,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		m.theme = map[string]string{"": "light", "midnight": "light", "light": "native", "native": "midnight"}[m.theme]
 		m.notice = "Theme / " + m.theme
-	case "1", "2", "3", "4", "5":
-		m.page = int(key[0] - '1')
-		m.row = 0
+	case "1", "2", "3", "4", "5", "6", "7", "8", "9":
+		return m, m.navigate(int(key[0] - '1'))
 	case "tab", "right":
-		m.page = (m.page + 1) % len(pages)
-		m.row = 0
+		return m, m.navigate((m.page + 1) % len(pages))
 	case "shift+tab", "left":
-		m.page = (m.page + len(pages) - 1) % len(pages)
-		m.row = 0
+		return m, m.navigate((m.page + len(pages) - 1) % len(pages))
 	case "?":
 		m.page = 4
 		m.row = 0

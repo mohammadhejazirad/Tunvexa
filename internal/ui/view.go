@@ -99,6 +99,14 @@ func (m *model) content(w, h int) []string {
 		if m.mono || m.theme == "native" {
 			view = ansi.Strip(view)
 		}
+		if m.field == commands {
+			choices := m.palette()
+			rows := []string{"Type to filter. Enter opens the first match.", view}
+			if len(choices) > 0 {
+				choices[0] = "> " + choices[0]
+			}
+			return m.panel("COMMANDS", append(rows, choices...), w, h)
+		}
 		summary := ""
 		if m.field == removeProfile {
 			summary = "Profile / " + m.plain(m.items()[m.row].Label)
@@ -271,6 +279,8 @@ func (m *model) content(w, h int) []string {
 				rows = append(rows, s)
 			}
 		}
+	case 5, 6, 7, 8:
+		rows = m.console(h)
 	case 3:
 		rows = []string{"Local diagnostics and portable setup", "", "Check platform, core integrity and TUN device.", "No gateway or public IP requests.", "", "Enter  Open doctor"}
 	case 4:
@@ -282,7 +292,7 @@ func (m *model) content(w, h int) []string {
 			"2  Profiles        a Add URI      v Test",
 			"3  Subscriptions   a Direct       p Via proxy",
 			"Esc  Back or cancel    q Quit and stop local session",
-			"Verified proxies cover participating apps only.",
+			"Ctrl+P Commands    6 Routes    7 Engines    8 Settings",
 			"Use an HTTPS probe you control. No telemetry.",
 		}
 	}
@@ -309,13 +319,15 @@ func (m *model) View() tea.View {
 		}
 	} else {
 		var tabs []string
-		for i, p := range pages {
+		start := max(0, min(m.page-1, len(pages)-3))
+		for i := start; i < start+3; i++ {
+			p := fmt.Sprintf("%d %s", i+1, pages[i])
 			if i == m.page {
 				p = m.paint("["+p+"]", mint, midnight, true)
 			}
 			tabs = append(tabs, p)
 		}
-		lines = append(lines, " "+strings.Join(tabs, "  "))
+		lines = append(lines, " "+fit(strings.Join(tabs, "  "), w))
 		for _, s := range m.content(w, h) {
 			lines = append(lines, " "+s)
 		}
@@ -327,8 +339,11 @@ func (m *model) View() tea.View {
 	if m.session && m.state.Phase == "Connected" {
 		note = "Verified through SOCKS and HTTP. Press c to disconnect."
 	}
-	lines = append(lines, m.paint(" "+fit(note, w), warning, midnight, false), m.paint(" "+fit("Tab Navigate   Enter Select   d Doctor   ? Help   q Quit", w), muted, midnight, false))
+	lines = append(lines, m.paint(" "+fit(note, w), warning, midnight, false), m.paint(" "+fit("Tab Navigate   Ctrl+P Commands   d Doctor   ? Help   q Quit", w), muted, midnight, false))
 	v := tea.NewView(strings.Join(lines, "\n"))
 	v.AltScreen = true
+	if m.mouse {
+		v.MouseMode = tea.MouseModeCellMotion
+	}
 	return v
 }
