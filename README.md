@@ -65,6 +65,6 @@ Local listeners also accept `--mixed-port`, `--listen ::1` and `--auth-file`. Re
 
 ## Verification
 
-Run `make check`, `make integration`, `make stress`, `make audit`, `make scan`, `make measure` and `make cross`. The integration job uses Linux, Python 3, OpenSSL, a C compiler for Go race detection, and the locked upstream test server built from source. It contacts only loopback endpoints during the connection tests. Cross builds do not validate native runtime support.
+Run `make check`, `make integration`, `make stress`, `make audit`, `make scan`, `make measure` and `make cross`. The integration job uses Linux, Python 3, OpenSSL, a C compiler for Go race detection, and a [pinned test server built from source](docs/provenance.md#trojan-lab-peer). The stock sing-box 1.14.9 server intermittently failed Trojan HTTPUpgrade. The lab peer uses a corrected stream read. It contacts only loopback endpoints during the connection tests. Cross builds do not validate native runtime support.
 
 The supplied assets are design references. The [terminal golden file](internal/ui/testdata/dashboard.txt) is generated from the actual ASCII renderer. The [test plan](docs/test-plan.md) lists outstanding gates, including installed tunnels, native platforms, recovery, signing and long-running tests. See [license review](docs/licenses.md) before considering distribution.

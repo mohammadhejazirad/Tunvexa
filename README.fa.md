@@ -48,3 +48,5 @@ bin="$HOME/.cache/tunvexa-dev/tunvexa"
 [راهنمای VPS](docs/server.md) · [بازیابی شبکه](docs/network-recovery.md) · [دستورها](docs/cli.md) · [نصب و حذف](docs/installation.md) · [موارد باقی‌مانده](docs/test-plan.md)
 
 واردات فایل و کلیپ‌بورد، مهاجرت از JSON نسخهٔ v2rayN 7.25.6، انتخاب خروج بدون قطع سرویس پس‌زمینه، و بررسی IP فقط از مسیر پروکسی محلی در همین درخت اضافه شده‌اند. جزئیات و محدودیت‌ها در [برابری قابلیت‌ها](docs/v2rayn-feature-parity.md) و [تشخیص IP](docs/ip-detection.md) است. این تغییرات انتشار پایدار نیست.
+
+در آزمون Trojan با HTTPUpgrade، سرور اصلی sing-box 1.14.9 یک بار از ۳۵۰ تکرار شکست خورد. با [اصلاح خواندن سرآیند در سرور آزمایشگاه](docs/provenance.md#trojan-lab-peer) هر ۵۰۰ تکرار گذشت. این اصلاح وارد موتور کلاینت نشده است.

@@ -48,7 +48,7 @@ func TestBoundedVerifiedProviders(t *testing.T) {
 	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/redirect":
-			http.Redirect(w, r, "/ip", 302)
+			http.Redirect(w, r, "/ip", http.StatusFound)
 		case "/large":
 			w.Write([]byte(`{"ip":"8.8.8.8"}` + strings.Repeat(" ", 5000)))
 		case "/ip":
