@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net"
 	"os"
@@ -10,6 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"tunvexa/internal/profiles"
 )
 
 func TestStrictLocalControl(t *testing.T) {
@@ -59,6 +62,58 @@ func TestStrictLocalControl(t *testing.T) {
 	if _, e := Status(dir, true); e == nil || cancels.Load() != 1 {
 		t.Fatal("used untrusted socket")
 	}
+}
+
+func FuzzManagedStart(f *testing.F) {
+	out := profiles.Outbound{Type: "http", Server: "127.0.0.1", Port: 8080}
+	proxy, err := json.Marshal(startRequest{
+		ID: "abc", Ports: Ports{SOCKS: 10808, HTTP: 10809}, Probe: "https://origin.invalid", Out: out,
+	})
+	if _, ok := decodeStart(proxy); err != nil || !ok {
+		f.Fatal("invalid proxy seed")
+	}
+	tunnel, err := json.Marshal(tunnelStart{
+		ID: "def", Plan: fmt.Sprintf("%064x", 42), Retry: true,
+		Out: profiles.Outbound{Type: "vless", Server: "192.0.2.2", Port: 443,
+			UUID: "33333333-3333-4333-8333-333333333333", TLS: &profiles.TLS{Enabled: true, SNI: "peer.test"}},
+	})
+	if _, ok := decodeTunnel(tunnel); err != nil || !ok {
+		f.Fatal("invalid tunnel seed")
+	}
+	for _, b := range [][]byte{proxy, tunnel} {
+		f.Add(b)
+		f.Add(bytes.Replace(b, []byte("{"), []byte(`{"ID":"duplicate",`), 1))
+		f.Add(append(bytes.Clone(b), 0))
+	}
+	f.Fuzz(func(t *testing.T, b []byte) {
+		p, proxyOK := decodeStart(b)
+		v, tunnelOK := decodeTunnel(b)
+		if !proxyOK && !tunnelOK {
+			return
+		}
+		if proxyOK == tunnelOK || len(b) > maxStart {
+			t.Fatal("ambiguous or oversized managed request")
+		}
+		var decoded any = p
+		if tunnelOK {
+			decoded = v
+			if len(v.Plan) != 64 || v.Out.Validate() != nil {
+				t.Fatal("invalid authorization or outbound")
+			}
+		} else if p.Ports.Validate() != nil || p.Ports.Authenticated != (p.Auth != nil) {
+			t.Fatal("invalid listener policy")
+		}
+		raw, err := json.Marshal(decoded)
+		if err != nil || !bytes.Equal(raw, b) {
+			t.Fatal("noncanonical managed request")
+		}
+		extra := bytes.Replace(raw, []byte("{"), []byte(`{"Command":"invalid",`), 1)
+		_, proxyOK = decodeStart(extra)
+		_, tunnelOK = decodeTunnel(extra)
+		if proxyOK || tunnelOK {
+			t.Fatal("unknown field accepted")
+		}
+	})
 }
 
 func FuzzControl(f *testing.F) {

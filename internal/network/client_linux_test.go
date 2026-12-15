@@ -1,6 +1,7 @@
 package network
 
 import (
+	"fmt"
 	"net/netip"
 	"os"
 	"strings"
@@ -10,6 +11,38 @@ import (
 	"golang.org/x/sys/unix"
 	"tunvexa/internal/profiles"
 )
+
+func FuzzSSHManagement(f *testing.F) {
+	f.Add("192.0.2.2 34444 192.0.2.1 43210")
+	f.Add("2001:db8::2 12345 2001:db8::1 2200")
+	f.Add("::ffff:192.0.2.2 12345 192.0.2.1 22")
+	f.Add("192.0.2.2 34444 192.0.2.1 0")
+	f.Fuzz(func(t *testing.T, raw string) {
+		m, err := parseSSH(raw)
+		if err != nil {
+			if m != (Management{}) || err.Error() != sshWarning {
+				t.Fatal("invalid tuple leaked data")
+			}
+			return
+		}
+		if len(raw) > 256 || m.Local.Addr() == m.Remote.Addr() || m.Local.Addr().Is4() != m.Remote.Addr().Is4() {
+			t.Fatal("ambiguous management path")
+		}
+		for _, end := range []netip.AddrPort{m.Local, m.Remote} {
+			ip := end.Addr()
+			if !ip.IsGlobalUnicast() || ip.Zone() != "" || ip.Is4In6() || end.Port() == 0 {
+				t.Fatal("invalid management endpoint")
+			}
+		}
+		canonical := fmt.Sprintf("%s %d %s %d", m.Remote.Addr(), m.Remote.Port(), m.Local.Addr(), m.Local.Port())
+		if n, err := parseSSH(canonical); err != nil || n != m {
+			t.Fatal("changed management address or port")
+		}
+		if _, err := parseSSH(canonical + " extra"); err == nil {
+			t.Fatal("unexpected management tuple field")
+		}
+	})
+}
 
 func TestApprovalScope(t *testing.T) {
 	out := profiles.Outbound{Type: "vless", Server: "192.0.2.2", Port: 443, UUID: "33333333-3333-4333-8333-333333333333", TLS: &profiles.TLS{Enabled: true, SNI: "peer.test"}}
