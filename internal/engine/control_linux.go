@@ -20,7 +20,9 @@ const socketName = "foreground.sock"
 
 var controlError = domain.Fail(domain.Policy, "Cannot verify the foreground session. Check workspace ownership and socket access.")
 
-func owned(c *net.UnixConn) bool {
+func owned(c *net.UnixConn) bool { return verifiedPeer(c, 0) }
+
+func verifiedPeer(c *net.UnixConn, pid int) bool {
 	raw, e := c.SyscallConn()
 	if e != nil {
 		return false
@@ -28,7 +30,7 @@ func owned(c *net.UnixConn) bool {
 	verified := false
 	err := raw.Control(func(fd uintptr) {
 		cred, e := unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
-		verified = e == nil && int(cred.Uid) == os.Geteuid()
+		verified = e == nil && int(cred.Uid) == os.Geteuid() && (pid == 0 || int(cred.Pid) == pid)
 	})
 	return err == nil && verified
 }
@@ -90,7 +92,19 @@ func Status(dir string, stop bool) (State, error) {
 	return exchange(dir, []byte{1, op})
 }
 
+func VerifyDaemon(dir string, pid int) bool {
+	if pid <= 1 {
+		return false
+	}
+	state, err := exchangeWithPeer(dir, []byte{1, 1}, pid)
+	return err == nil && state.Daemon
+}
+
 func exchange(dir string, req []byte) (State, error) {
+	return exchangeWithPeer(dir, req, 0)
+}
+
+func exchangeWithPeer(dir string, req []byte, pid int) (State, error) {
 	stop := len(req) == 2 && req[0] == 1 && req[1] == 2
 	path := filepath.Join(dir, socketName)
 	info, err := os.Lstat(path)
@@ -110,7 +124,7 @@ func exchange(dir string, req []byte) (State, error) {
 	}
 	defer c.Close()
 	c.SetDeadline(time.Now().Add(2 * time.Second))
-	if !owned(c.(*net.UnixConn)) {
+	if !verifiedPeer(c.(*net.UnixConn), pid) {
 		return State{}, controlError
 	}
 	if _, e = c.Write(req); e != nil || c.(*net.UnixConn).CloseWrite() != nil {

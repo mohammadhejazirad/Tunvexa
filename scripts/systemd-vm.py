@@ -69,6 +69,14 @@ user() { /usr/bin/setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-priv
 manager() { user /usr/bin/systemctl --user --no-pager "$@"; }
 app="$HOME/.local/lib/tunvexa/tunvexa"
 unit=tunvexad.service
+change() { user "$app" service "$1" --user --yes --json; }
+reject() {
+    want=$1
+    shift
+    code=0
+    "$@" >/dev/null 2>&1 || code=$?
+    test "$code" = "$want"
+}
 wait_idle() {
     i=0
     while [ "$i" -lt 100 ]; do
@@ -95,10 +103,32 @@ systemctl --version | head -1
 if [ ! -f /home/first ]; then
     user /lab/tunvexa install --user --yes
     user "$app" engines verify
-    manager daemon-reload
-    manager enable --now "$unit"
+    reject 4 user "$app" service start --user --json
+    reject 7 user /lab/tunvexa service start --user --yes
+    reject 7 user env XDG_DATA_HOME=/tmp "$app" service start --user --yes
+    reject 3 user env XDG_RUNTIME_DIR=/tmp "$app" service start --user --yes
+    units="$HOME/.config/systemd/user"
+    user mkdir "$units/$unit.d"
+    user sh -c 'printf "[Service]\nEnvironment=TVX_TEST=1\n" >"$1"' lab "$units/$unit.d/override.conf"
+    reject 7 change start
+    user rm "$units/$unit.d/override.conf"
+    user mkdir "$units/default.target.wants"
+    link="$units/default.target.wants/$unit"
+    user ln -s /dev/null "$link"
+    reject 7 change enable
+    test "$(readlink "$link")" = /dev/null
+    user rm "$link"
+    echo "PASS refusal of unconfirmed, uninstalled, overridden and foreign service operations"
+    change enable
+    change enable
     manager is-enabled "$unit"
+    test "$(manager show -p ActiveState --value "$unit")" = inactive
+    change start
     wait_idle 0
+    old="$current"
+    change start
+    wait_idle 0
+    test "$old" = "$current"
     echo "$boot" >/home/first
     sync
     echo TVX_SYSTEMD_INSTALLED
@@ -114,13 +144,20 @@ else
     wait_idle "$old"
     test "$(manager show -p NRestarts --value "$unit")" -ge 1
     echo "PASS automatic restart after SIGKILL with new PID and checked IPC"
-    manager restart "$unit"
+    change restart
     wait_idle "$current"
-    manager stop "$unit"
+    change stop
+    change stop
     test ! -e "$HOME/.local/share/tunvexa/foreground.sock"
-    manager start "$unit"
+    change start
     wait_idle 0
-    manager disable --now "$unit"
+    old="$current"
+    change disable
+    change disable
+    wait_idle 0
+    test "$old" = "$current"
+    test "$(manager show -p UnitFileState --value "$unit")" = disabled
+    change stop
     user /lab/tunvexa uninstall --user --yes
     manager daemon-reload
     test ! -e "$app"
@@ -210,7 +247,7 @@ def main(out, kernel):
                 # Keep terminal control sequences and transient machine identifiers
                 # from systemd's serial console out of test output.
                 for line in data.splitlines():
-                    if line.startswith(("systemd ", "TVX_SYSTEMD_", "PASS ", "Verified sing-box")):
+                    if line.startswith(('{"schema_version"', "systemd ", "TVX_SYSTEMD_", "PASS ", "Verified sing-box")):
                         print(ascii(line)[1:-1])
         if ("TVX_SYSTEMD_FAIL" in data or data.count("TVX_SYSTEMD_INSTALLED") != 1
                 or data.count("TVX_SYSTEMD_PASS") != 1):

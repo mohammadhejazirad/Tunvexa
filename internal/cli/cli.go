@@ -58,6 +58,7 @@ tunvexa [options] [command]
   connect ID --mode proxy [--dry-run] [--probe HTTPS_URL]
   routing show | connect ID --mode tunnel --dry-run
   daemon run | service status
+  service start|stop|restart|enable|disable --user --yes
   connect --profile ID --daemon --probe HTTPS_URL [--auto-reconnect]
   status [--watch] | disconnect | reconnect
   config validate | config backup --file NEW_PATH [--encrypted --yes]
@@ -399,6 +400,11 @@ func Main(ctx context.Context, args []string) int {
 			return o.output(nil, err)
 		}
 		return 0
+	case "service start", "service stop", "service restart", "service enable", "service disable":
+		if !o.has("yes") {
+			return o.output(nil, domain.Fail(domain.Permission, "Confirm the installed user service operation with --yes. Stop and restart interrupt current connections."))
+		}
+		return o.output(installation.Service(ctx, words[1]))
 	case "service status":
 		st, e := engine.Status(o.Store.Dir, false)
 		return o.output(map[string]bool{"running": st.Daemon}, e)

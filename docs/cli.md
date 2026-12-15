@@ -81,6 +81,10 @@ The client unlocks the vault and submits one outbound via a private socket. A su
 
 Run the dashboard with `--daemon` to submit connections to this service. Quitting the dashboard leaves managed connections running. Press c on an unlocked dashboard to disconnect a connected managed session. A foreground run and a daemon cannot own the same workspace simultaneously.
 
+### Installed systemd operations
+
+Run the [installed user binary](installation.md#user-installation) with `service start --user --yes`, `service stop --user --yes` or `service restart --user --yes`. Stop and restart interrupt current connections. Start and restart require the systemd MainPID to answer a local authenticated request. The unit always starts idle. Use `service enable --user --yes` or `service disable --user --yes` for future user manager startups. These commands do not change the running state. Custom workspaces, service names, overrides and credential arguments are rejected. The separate `service status` command works with any workspace and reports the daemon reached there.
+
 ## Loopback listeners
 
 Use `--listen ::1` for IPv6 loopback or keep IPv4 loopback. `--mixed-port 10808` serves SOCKS5 and HTTP on the same socket and excludes the separate port options. For local authentication use `--auth-file` with an owned 0600 file containing a username on line one and a password of 12 to 255 bytes on line two. Use LF separators. The password stays out of argv and status. Configure each application separately. Child execution, active doctor probes and proxy-based subscription downloads refuse authenticated sessions because they have no local credentials. The connection's own probes authenticate on both paths.

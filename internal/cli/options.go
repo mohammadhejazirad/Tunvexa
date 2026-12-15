@@ -16,6 +16,7 @@ func (o *options) validate() error {
 		command = strings.Join(o.words[:2], " ")
 	}
 	allowed := map[string]string{
+		"service start": "user yes", "service stop": "user yes", "service restart": "user yes", "service enable": "user yes", "service disable": "user yes",
 		"install": "user dry-run yes", "repair": "user dry-run yes", "uninstall": "user dry-run yes",
 		"engines import": "engine file user dry-run yes", "engines remove": "engine user dry-run yes",
 		"": "probe theme daemon auth-file", "exec": "", "config backup": "file encrypted yes", "config restore": "file yes", "config validate": "", "version": "", "doctor": "check-network probe", "engines verify": "engine file", "engines list": "",
@@ -28,6 +29,18 @@ func (o *options) validate() error {
 	}
 	if command == "connect" && (o.has("profile") == (len(o.words) == 2) || o.has("auto-reconnect") && !o.has("daemon") || o.has("daemon") && (o.has("dry-run") || o.has("core") || o.flags["mode"] == "tunnel")) {
 		return invalid
+	}
+	if strings.HasPrefix(command, "service ") && command != "service status" {
+		if !o.has("user") {
+			return invalid
+		}
+		for flag := range o.flags {
+			switch flag {
+			case "user", "yes", "json", "non-interactive", "ascii", "no-color":
+			default:
+				return invalid
+			}
+		}
 	}
 	if command == "daemon run" && (o.has("passphrase-file") || o.has("listen") || o.has("mixed-port") || o.has("socks-port") || o.has("http-port")) {
 		return invalid

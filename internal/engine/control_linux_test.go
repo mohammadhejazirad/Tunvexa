@@ -46,6 +46,13 @@ func TestStrictLocalControl(t *testing.T) {
 	if st, e := Status(dir, true); e != nil || st.Phase != "Disconnecting" || cancels.Load() != 1 {
 		t.Fatal(st, e)
 	}
+	if VerifyDaemon(dir, os.Getpid()) {
+		t.Fatal("foreground session treated as daemon")
+	}
+	state.Store(State{Phase: "Disconnected", Daemon: true})
+	if !VerifyDaemon(dir, os.Getpid()) || VerifyDaemon(dir, os.Getpid()+1) || VerifyDaemon(dir, 0) {
+		t.Fatal("daemon peer identity mismatch")
+	}
 	if err = os.Chmod(filepath.Join(dir, socketName), 0666); err != nil {
 		t.Fatal(err)
 	}

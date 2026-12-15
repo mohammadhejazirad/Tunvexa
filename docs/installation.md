@@ -33,16 +33,18 @@ This stages the running controller, the verified worker and an ownership marker 
 The last command runs the service in the foreground. In a separate terminal, use `"$app" service status` and the [managed connection commands](cli.md#linux-user-daemon). To use systemd instead, first stop that foreground service. On an authorized machine with a running user manager, the following commands opt into automatic startup.
 
 ```sh
-systemctl --user daemon-reload
-systemctl --user enable --now tunvexad.service
+"$app" service enable --user --yes
+"$app" service start --user --yes
 "$app" service status --json
 ```
+
+The installed CLI controls only tunvexad.service through the local systemd user manager. Enable and disable change the default.target link. Start and stop affect the running service. Restart interrupts active connections. Each operation reloads the user manager and checks the selected unit. The commands require default XDG configuration and data paths and the account's private runtime directory under /run/user. Unexpected unit overrides and foreign links block the operation. Check systemctl --user status tunvexad.service if a verification step fails.
 
 This service starts idle. Its lifetime after the last SSH logout depends on the system administrator's user-manager policy. The [systemd guest](../scripts/systemd-vm.py) exercised activation, reboot, automatic restart and removal under an explicitly started user manager. The ordinary installer test starts the daemon directly. Neither experiment covers logind, lingering, PAM or session-specific distribution defaults.
 
 ## Repair or uninstall
 
-Disconnect sessions and close installed dashboards. If you enabled the service, run `systemctl --user disable --now tunvexad.service`. Stop any manually started daemon. To repair, use the original trusted portable build. Replacement exchanges the staged directory and installed directory atomically. It retains a verified optional Xray. Stop on unexpected files and investigate before retrying.
+Disconnect sessions and close installed dashboards. If you use the systemd user service, run `"$app" service stop --user --yes` and `"$app" service disable --user --yes` before uninstalling. Stop any manually started daemon. To repair, use the original trusted portable build. Replacement exchanges the staged directory and installed directory atomically. It retains a verified optional Xray. Stop on unexpected files and investigate before retrying.
 
 ```sh
 "$bin" repair --user --dry-run

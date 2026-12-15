@@ -14,7 +14,7 @@ import (
 )
 
 func TestOptions(t *testing.T) {
-	for _, s := range []string{"subs add --direct --via-proxy", "subs add --via-proxy --allow-private --yes", "subs watch id", "subs refresh id --direct --via-proxy", "profiles delete ID --dry-run", "profiles import --mode tunnel", "run --profile a --profile b", "doctor --watch", "status --shell bash", "exec --", "proxy env --http-port 10808", "--portable", "--probe --mode", "status --wat", "unknown", "--dry-run"} {
+	for _, s := range []string{"service start", "service restart --user --core /bin/false", "service enable --user --data-dir /tmp", "service start --user --yes --portable", "service status --yes", "service disable --user --dry-run", "subs add --direct --via-proxy", "subs add --via-proxy --allow-private --yes", "subs watch id", "subs refresh id --direct --via-proxy", "profiles delete ID --dry-run", "profiles import --mode tunnel", "run --profile a --profile b", "doctor --watch", "status --shell bash", "exec --", "proxy env --http-port 10808", "--portable", "--probe --mode", "status --wat", "unknown", "--dry-run"} {
 		var o options
 		if e := o.parse(strings.Fields(s)); e == nil {
 			t.Errorf("accepted %q", s)
