@@ -1,0 +1,54 @@
+[
+  {
+    "peer": "stock",
+    "requested": 350,
+    "passed": 345,
+    "failed": 5,
+    "incomplete": 0,
+    "worker_sha256": "373810e409f1edbd0630b6abd9c9d861a82791c29b3d3a00e799c207b65a0e5f",
+    "peer_sha256": "3ff581e904df6c36f2fa55669fb0fe48a8c8f19f3e88e926081bd6e944f8fa8e",
+    "diagnostics": {
+      "ipv6-origin": 2,
+      "reconnect": 1,
+      "short_header": 5,
+      "duplex": 1,
+      "remote-name": 1
+    },
+    "exit_code": 1,
+    "started": "2026-12-16T00:09:23+03:30"
+  },
+  {
+    "peer": "lab",
+    "requested": 500,
+    "passed": 500,
+    "failed": 0,
+    "incomplete": 0,
+    "worker_sha256": "373810e409f1edbd0630b6abd9c9d861a82791c29b3d3a00e799c207b65a0e5f",
+    "peer_sha256": "916428eb40cb11f5eec2b04ae8e0922c8286a80fb8f6dc3590750e3f1073dc03",
+    "diagnostics": {},
+    "exit_code": 0,
+    "started": "2026-12-16T00:09:24+03:30"
+  },
+  {
+    "peer": "stock",
+    "requested": 500,
+    "passed": 500,
+    "failed": 0,
+    "incomplete": 0,
+    "worker_sha256": "ef0c76066850d6dc1e39b7a0e1be3432e01e8b8307b2eecaf2d6e8f357943b70",
+    "peer_sha256": "3ff581e904df6c36f2fa55669fb0fe48a8c8f19f3e88e926081bd6e944f8fa8e",
+    "diagnostics": {},
+    "exit_code": 0
+  },
+  {
+    "peer": "lab",
+    "requested": 500,
+    "passed": 500,
+    "failed": 0,
+    "incomplete": 0,
+    "worker_sha256": "ef0c76066850d6dc1e39b7a0e1be3432e01e8b8307b2eecaf2d6e8f357943b70",
+    "peer_sha256": "916428eb40cb11f5eec2b04ae8e0922c8286a80fb8f6dc3590750e3f1073dc03",
+    "diagnostics": {},
+    "exit_code": 0
+  }
+]

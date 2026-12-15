@@ -10,50 +10,27 @@ concurrency:
   group: internal-${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: true
 jobs:
-  verify:
+  test:
+    uses: ./.github/workflows/test.yml
+  integration:
+    uses: ./.github/workflows/integration.yml
+  security:
+    uses: ./.github/workflows/security.yml
+  build:
+    uses: ./.github/workflows/build.yml
+  package:
+    needs: [test, integration, security, build]
+    uses: ./.github/workflows/package.yml
+  required:
+    name: Tunvexa required verification
+    if: always()
+    needs: [test, integration, security, build, package]
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 2
+    permissions: {}
     steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
-        with:
-          persist-credentials: false
-      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
-        with:
-          go-version: '1.27.5'
-          check-latest: false
-          cache-dependency-path: |
-            go.sum
-            go.work.sum
-            tools/core/go.sum
-      - name: Verify generated templates and module checksums
+      - name: Require every verification workflow to succeed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
         run: |
-          make generate
-          git diff --exit-code -- internal/ui/wizard
-          make check
-      - name: Run loopback integration and process tests
-        run: make integration matrix stress OUT="$RUNNER_TEMP/build"
-      - name: Run static analysis and scan for secrets
-        run: make audit OUT="$RUNNER_TEMP/build"
-      - name: Check published Go vulnerability data
-        run: make scan OUT="$RUNNER_TEMP/build"
-      - name: Verify inventory and repeatable builds
-        run: |
-          make measure OUT="$RUNNER_TEMP/build"
-          cmp docs/sbom.cdx.json "$RUNNER_TEMP/build/sbom.cdx.json"
-          cmp THIRD_PARTY_NOTICES.md "$RUNNER_TEMP/build/THIRD_PARTY_NOTICES.md"
-          git diff --exit-code -- go.mod go.sum go.work go.work.sum tools/core
-          make cross OUT="$RUNNER_TEMP/build"
-          for file in tunvexa tunvexa-core; do
-            cmp "$RUNNER_TEMP/build/$file" "$RUNNER_TEMP/build/cross/linux-amd64/$file"
-          done
-      - name: Retain internal checksums and inventory
-        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        with:
-          name: internal-evidence-${{ github.sha }}
-          path: |
-            ${{ runner.temp }}/build/protocol-results.md
-            ${{ runner.temp }}/build/sbom.cdx.json
-            ${{ runner.temp }}/build/THIRD_PARTY_NOTICES.md
-          if-no-files-found: error
-          retention-days: 7
+          jq -e 'length == 5 and all(.[]; .result == "success")' <<<"$RESULTS"

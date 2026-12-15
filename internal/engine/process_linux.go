@@ -15,17 +15,23 @@ import (
 	"tunvexa/internal/domain"
 )
 
-// Linux amd64, tools/core/go.mod and build.sh. Changing the build requires
+// Linux amd64 and arm64, tools/core/go.mod and build.sh. Changing the build requires
 // reviewing its provenance and regenerating the digest and integration evidence.
-const digest = "331760873b72bd0ba3a571056e978f6de30de934ef6a245eb5b8869e3396d272"
-
 func openCore(path string) (*os.File, error) {
-	return checkedFile(path, 22626464, digest)
+	if runtime.GOARCH == "arm64" {
+		return verifyLinuxFile(path, 22151328, "004be49440bf82630ed623613b28f7aab59009e5ca2ebc364e9bd17bd4392559")
+	}
+	return checkedFile(path, 24047776, "ef0c76066850d6dc1e39b7a0e1be3432e01e8b8307b2eecaf2d6e8f357943b70")
 }
 func checkedFile(path string, size int64, expected string) (*os.File, error) {
 	if runtime.GOARCH != "amd64" {
 		return nil, unavailable
 	}
+	return verifyLinuxFile(path, size, expected)
+}
+
+// Callers must select an exact pin for the current Linux architecture first.
+func verifyLinuxFile(path string, size int64, expected string) (*os.File, error) {
 	if !filepath.IsAbs(path) {
 		return nil, missing
 	}
@@ -60,4 +66,12 @@ func Unprivileged() error {
 		return domain.Fail(domain.Permission, "Run the portable client as an unprivileged user.")
 	}
 	return nil
+}
+
+func openXray(path string) (*os.File, error) {
+	f, e := checkedFile(path, 32333984, "c5e23c36992691134dc26681527b92ee31f16fc11d0e19522e30c32ab95c389e")
+	if e == missing {
+		return nil, domain.Fail(domain.Dependency, "XHTTP needs the verified tunvexa-xray binary beside tunvexa-core. Build the locked optional engine.")
+	}
+	return f, e
 }

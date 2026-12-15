@@ -135,3 +135,31 @@ func TestVLESSAuthenticatedTLS(t *testing.T) {
 		}
 	}
 }
+
+func TestVMessV2GRPC(t *testing.T) {
+	const valid = `{"v":2,"port":443,"id":"` + id + `","aid":0,"add":"edge.example","scy":"auto","net":"grpc","type":"gun","path":"lab.Service","host":"","sni":"peer.example","tls":"tls","alpn":"h2","fp":"","insecure":"0","vcn":"","pcs":""}`
+	link := func(raw string) []byte {
+		return []byte("vmess://" + base64.RawURLEncoding.EncodeToString([]byte(raw)))
+	}
+	for _, mode := range []string{"gun", "none", ""} {
+		nodes, err := Parse(link(strings.Replace(valid, "gun", mode, 1)))
+		if err != nil || len(nodes) != 1 {
+			t.Fatal("VMess import", err)
+		}
+		o := nodes[0].Out
+		if o.Network() != "grpc" || o.Transport.Service != "lab.Service" || o.Transport.Path != "" ||
+			o.TLS == nil || o.TLS.SNI != "peer.example" || len(o.TLS.ALPN) != 1 || o.TLS.ALPN[0] != "h2" {
+			t.Fatal("lost VMess transport or TLS options")
+		}
+	}
+	for _, bad := range [][2]string{
+		{"gun", "multi"}, {"lab.Service", ""}, {"grpc", "ws"}, {`"v":2`, `"v":2.0`},
+		{`"host":""`, `"host":"else.example"`}, {`"insecure":"0"`, `"insecure":"1"`},
+		{`"insecure":"0"`, `"insecure":true`}, {`"vcn":""`, `"vcn":"peer.example"`},
+		{`"pcs":""`, `"pcs":"pin"`}, {`"fp":""`, `"fp":"chrome"`}, {`"aid":0`, `"aid":1`},
+	} {
+		if _, err := Parse(link(strings.Replace(valid, bad[0], bad[1], 1))); err == nil {
+			t.Fatal("unsafe or lossy VMess conversion", bad[0])
+		}
+	}
+}

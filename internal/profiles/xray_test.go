@@ -25,6 +25,9 @@ func TestXrayImport(t *testing.T) {
 		{"shadowsocks", `{` + addr + `,"password":"synthetic","method":"aes-256-gcm"}`, "", "tcp"},
 		{"vless", strings.Replace(vless, "none", "unsupported", 1), tls, ""},
 		{"vless", vless, `"network":"xhttp"`, ""},
+		{"vless", vless, tls + `,"network":"xhttp","xhttpSettings":{"host":"example.invalid","path":"/lab","mode":"packet-up"}`, "xhttp"},
+		{"vless", vless, tls + `,"network":"xhttp","xhttpSettings":{"host":"example.invalid","path":"/lab","mode":"auto"}`, ""},
+		{"vless", vless, `"network":"xhttp","xhttpSettings":{"host":"example.invalid","path":"/lab","mode":"packet-up"}`, ""},
 		{"vless", vless, `"security":"reality"`, ""},
 		{"vless", vless, `"security":"tls","tlsSettings":{"allowInsecure":true}`, ""},
 		{"vless", vless, `"security":"none","tlsSettings":{}`, ""},
@@ -50,6 +53,22 @@ func TestXrayImport(t *testing.T) {
 		}
 		if e != nil || len(nodes) != 1 || nodes[0].Out.Network() != tc.network {
 			t.Errorf("%s %s %v", tc.proto, tc.network, e)
+		}
+	}
+}
+
+func TestXHTTPBoundary(t *testing.T) {
+	uri := "vless://" + id + "@example.invalid:443?security=tls&sni=example.invalid&type=xhttp&mode=packet-up&host=example.invalid&path=%2Flab"
+	nodes, err := Parse([]byte(uri))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, e := (Request{SOCKS: 10808, HTTP: 10809, Out: nodes[0].Out}).Configuration(); e == nil {
+		t.Fatal("sing-box silently accepted XHTTP")
+	}
+	for _, bad := range []string{"&alpn=http%2F1.1", "&serviceName=grpc", "&extra=data", "&mode=auto", "&allowInsecure=true"} {
+		if _, e := Parse([]byte(uri + bad)); e == nil {
+			t.Fatal(bad)
 		}
 	}
 }

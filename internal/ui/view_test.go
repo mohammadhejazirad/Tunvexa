@@ -33,6 +33,11 @@ func TestLayouts(t *testing.T) {
 				}
 				if mono && m.w == 100 && p == 0 {
 					const path = "testdata/dashboard.txt"
+					lines := strings.Split(content, "\n")
+					for i := range lines {
+						lines[i] = strings.TrimRight(lines[i], " ")
+					}
+					content = strings.Join(lines, "\n")
 					if os.Getenv("UPDATE_GOLDEN") == "1" {
 						if e := os.WriteFile(path, []byte(content+"\n"), 0644); e != nil {
 							t.Fatal(e)
@@ -75,5 +80,20 @@ func TestKeys(t *testing.T) {
 	m.submit()
 	if len(m.items()) != 1 {
 		t.Fatal("search")
+	}
+}
+
+func TestTunnelDashboard(t *testing.T) {
+	for _, phase := range []string{"Verifying", "Connected", "Disconnecting", "Failed"} {
+		m := model{ctx: t.Context(), w: 100, h: 28, mono: true, ascii: true, state: engine.State{Phase: phase, Tunnel: "tvx0", Daemon: true, Verified: time.Now()}}
+		view := m.View().Content
+		if !strings.Contains(view, "TUNNEL MODE") || !strings.Contains(view, "tvx0") {
+			t.Fatal(view)
+		}
+		for _, stale := range []string{"Proxy connected", "SOCKS5", "No route or DNS changes", "Local proxy only", "g Refresh", "127.0.0.1:0"} {
+			if strings.Contains(view, stale) {
+				t.Fatal(phase, stale)
+			}
+		}
 	}
 }

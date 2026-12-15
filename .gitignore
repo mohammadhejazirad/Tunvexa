@@ -11,3 +11,16 @@
 .env
 __pycache__/
 *.sock
+*.conf
+*.p12
+*.pfx
+*.deb
+*.rpm
+*.apk
+*.pkg.tar.zst
+*.AppImage
+*.msi
+*.exe
+*.pkg
+*.zip
+*.tar.gz

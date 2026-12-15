@@ -12,11 +12,47 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/netip"
+	"net/url"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 )
+
+// Exercise destination policy before resolution. No corpus input is dialed.
+func FuzzSubscriptionURL(f *testing.F) {
+	for _, raw := range []string{
+		"https://provider.invalid/sub?key=test", "https://user@provider.invalid/",
+		"https://[::1]:443/", "https://127.0.0.1:8443/list", "https://169.254.169.254/",
+		"https://[fd00::1]/private", "https://[::ffff:127.0.0.1]/", "file:///local",
+	} {
+		f.Add(raw)
+	}
+	f.Fuzz(func(t *testing.T, raw string) {
+		u, err := url.Parse(raw)
+		if PublicURL(raw) {
+			if err != nil || u.Scheme != "https" || u.User != nil || u.Hostname() == "" ||
+				len(raw) > 8192 || strings.ContainsAny(raw, " #\r\n") {
+				t.Fatal("unsafe public URL")
+			}
+			if ip, e := netip.ParseAddr(u.Hostname()); e == nil && !PublicAddress(ip) {
+				t.Fatal("nonpublic literal accepted")
+			}
+		}
+		if err != nil {
+			return
+		}
+		pin := u.Hostname()
+		if pin == "" || (Policy{PrivateIP: pin}).Validate(raw) != nil {
+			return
+		}
+		ip, err := netip.ParseAddr(pin)
+		if err != nil || !ip.IsPrivate() && !ip.IsLoopback() || ip.Is4In6() || ip.Zone() != "" ||
+			(Policy{PrivateIP: pin, SOCKS: 10808}).Validate(raw) == nil || PublicURL(raw) {
+			t.Fatal("private subscription escaped its direct-only exception")
+		}
+	})
+}
 
 func TestPolicy(t *testing.T) {
 	for _, tc := range []struct {

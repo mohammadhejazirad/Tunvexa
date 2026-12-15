@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -21,7 +20,7 @@ import (
 )
 
 func TestPorts(t *testing.T) {
-	for _, p := range []Ports{{10, 1080}, {8080, 8080}, {1080, 65536}} {
+	for _, p := range []Ports{{SOCKS: 10, HTTP: 1080}, {SOCKS: 8080, HTTP: 8080}, {SOCKS: 1080, HTTP: 65536}} {
 		if p.Validate() == nil {
 			t.Fatal(p)
 		}
@@ -31,7 +30,7 @@ func TestPorts(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer l.Close()
-	s := Spec{Ports: Ports{l.Addr().(*net.TCPAddr).Port, 10000}}
+	s := Spec{Ports: Ports{SOCKS: l.Addr().(*net.TCPAddr).Port, HTTP: 10000}}
 	if s.collision() == nil {
 		t.Fatal("missed collision")
 	}
@@ -45,15 +44,6 @@ func TestUntrusted(t *testing.T) {
 		t.Fatal("executed untrusted file")
 	}
 }
-func free(t *testing.T) int {
-	t.Helper()
-	l, e := net.Listen("tcp4", "127.0.0.1:0")
-	if e != nil {
-		t.Fatal(e)
-	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
-}
 func TestDataPlane(t *testing.T) {
 	for _, variant := range []string{"shadowsocks", "ss2022", "socks4", "socks4a", "socks5", "http", "vmess", "vmess-ws", "vmess-grpc", "vmess-httpupgrade", "vless", "vless-ws", "vless-grpc", "vless-httpupgrade"} {
 		t.Run(variant, func(t *testing.T) { transfer(t, variant) })
@@ -63,7 +53,7 @@ func TestDataPlane(t *testing.T) {
 func transfer(t *testing.T, variant string) {
 	path := os.Getenv("TUNVEXA_TEST_CORE")
 	if path == "" {
-		t.Skip("Set TUNVEXA_TEST_CORE to the locked Linux amd64 executable")
+		t.Skip("Set TUNVEXA_TEST_CORE to the locked Linux executable for this architecture")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
@@ -79,7 +69,7 @@ func transfer(t *testing.T, variant string) {
 	defer target.Close()
 	pool := x509.NewCertPool()
 	pool.AddCert(target.Certificate())
-	serverPort := free(t)
+	serverPort, releasePeer := reserveLabPort(t)
 	pass := rand.Text()
 	server, err := openLab(os.Getenv("TUNVEXA_TEST_SERVER"))
 	if err != nil {
@@ -133,22 +123,26 @@ func transfer(t *testing.T, variant string) {
 			in["transport"] = out.Transport
 		}
 	}
-	cfg, _ := json.Marshal(map[string]any{"inbounds": []any{in}, "outbounds": []any{map[string]string{"type": "direct"}}})
+	cfg, err := peerConfig(in)
+	if err != nil {
+		t.Fatal(err)
+	}
 	labCtx, stop := context.WithCancel(ctx)
 	defer stop()
 	cmd := command(labCtx, server, "run")
 	cmd.Stdin = bytes.NewReader(cfg)
-	if e := cmd.Start(); e != nil {
-		t.Fatal(e)
-	}
+	releasePeer()
+	startLabServer(t, cmd)
 	defer func() { stop(); _ = cmd.Wait() }()
 	dir := t.TempDir()
 	os.Chmod(dir, 0700)
-	spec := Spec{Core: path, Dir: dir, ID: "lab", Ports: Ports{free(t), free(t)}, Probe: target.URL + "/ready", roots: pool,
+	ports, releaseLocal := reserveLabListeners(t)
+	spec := Spec{Core: path, Dir: dir, ID: "lab", Ports: ports, Probe: target.URL + "/ready", roots: pool,
 		Out: out}
 	if e := spec.Check(ctx); e != nil {
 		t.Fatal(e)
 	}
+	releaseLocal()
 	var states []string
 	err = spec.Run(ctx, func(s State) {
 		states = append(states, s.Phase)
@@ -158,7 +152,8 @@ func transfer(t *testing.T, variant string) {
 			}
 			if variant != "socks4" && variant != "socks4a" {
 				if variant != "http" {
-					t.Run("udp4", func(t *testing.T) { udpRoundTrip(t, spec.Ports.SOCKS) })
+					t.Run("udp4", func(t *testing.T) { udpRoundTrip(t, spec.Ports.SOCKS, false) })
+					t.Run("udp6", func(t *testing.T) { udpRoundTrip(t, spec.Ports.SOCKS, true) })
 				}
 				t.Run("ipv6-origin", func(t *testing.T) { ipv6Destination(t, ctx, spec) })
 			}
@@ -174,10 +169,10 @@ func transfer(t *testing.T, variant string) {
 					t.Error("untrusted CA accepted")
 				}
 			}
-			stop()
-			if spec.probe(ctx) == nil {
-				t.Error("traffic bypassed stopped lab server")
+			if variant != "socks4" {
+				t.Run("remote-name", func(t *testing.T) { remoteDestination(t, ctx, spec) })
 			}
+			t.Run("duplex", func(t *testing.T) { duplex(t, ctx, spec) })
 			if v, e := Status(dir, true); e != nil || v.Phase != "Disconnecting" {
 				t.Error("disconnect failed", e)
 				cancel()
@@ -191,6 +186,7 @@ func transfer(t *testing.T, variant string) {
 	if e := spec.collision(); e != nil {
 		t.Fatal("listeners left open")
 	}
+	t.Run("reconnect", func(t *testing.T) { reopen(t, ctx, spec, "", stop) })
 }
 
 func TestCoreSchema(t *testing.T) {
@@ -204,7 +200,7 @@ func TestCoreSchema(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		s := Spec{Core: path, Out: n[0].Out, Ports: Ports{10808, 10809}}
+		s := Spec{Core: path, Out: n[0].Out, Ports: Ports{SOCKS: 10808, HTTP: 10809}}
 		if e = s.Check(t.Context()); e != nil {
 			t.Error(n[0].Out.Type, e)
 		} else {

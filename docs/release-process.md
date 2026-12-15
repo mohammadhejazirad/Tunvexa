@@ -1,12 +1,42 @@
-# Release policy
+# First public release
 
-The intended first public version is v1.0.0. There are no public prereleases. This directory was supplied without Git metadata or an owner remote. Keep local builds internal. The included CI workflow has read-only repository permissions and no publish job. The current workflow checks builds and retains an evidence artifact on main. Its execution on GitHub remains unverified.
+The first intended release is v1.0.0. Publication is blocked. The [repository review](repository-audit.md) distinguishes remote main from the development branch. The current native packages have internal identities, the CLI reports development, the license is pending, the acceptance register remains open and no production signing job, keyring or environment has been provisioned.
 
-Reproduce the narrow development checks with `make check integration matrix stress scan audit cross measure` on an unprivileged Linux amd64 workstation. Use a trustworthy module cache, isolated output directory and private test data. Review changes to generated GSX, module files, worker digest, notices and SBOM. Resolve any digest discrepancy at its source. Never automatically replace the trusted digest with whatever was downloaded.
+## Build and review
 
-Before preparing a release, the owner must establish the canonical project and protected main branch, approve licensing and branding, provide authorized ephemeral native runners, signing identities, driver provenance and network labs, and review [all acceptance items](test-plan.md). Any mandatory failure or missing result blocks publication.
+The development [CI workflow](../.github/workflows/ci.yml) calls test, integration, security, build and package jobs. [Packaging](../.github/workflows/package.yml) verifies 18 internal outputs on Linux and creates two unsigned Apple installer candidates on separate native runners. On main pushes the catalog job downloads the three groups again, validates all 20 files, and writes a Markdown inventory and JSON report to the job summary and artifacts. GitHub Releases has a flat asset list. The [catalog generator](../scripts/release_catalog.py) creates Linux, Windows and macOS tables in the release description, with separate columns for AMD64 and ARM64, package families and direct download links. Distribution labels indicate package format. Compatibility claims require [native evidence](compatibility.md).
 
-After acceptance, build from the approved immutable commit. Stage every base package, verified optional bundle, corresponding source, toolchain instructions, per-target inventory, notices, provenance and release notes. Measure all required payloads after signing. Check publication identity and signatures, ensure no prior version can be overwritten and verify all staged hashes. A future release job must use a protected environment, minimal permissions, concurrency control, immutable tags, draft validation, failure cleanup and an idempotent retry path. The current build cannot create a tag or upload a release.
+Reproduce the local preview in a private build directory using [the package instructions](packaging.md). After producing the 18 files, run the following.
 
+```sh
+python3 scripts/package-report.py "$out" > "$out/verified.json"
+python3 scripts/release_catalog.py "$out/verified.json"
+python3 scripts/release_catalog_test.py
+python3 scripts/release_test.py
+python3 scripts/release.py
+```
 
-The scheduled upstream watch compares the stable tag and commit for five projects to the discovery baselines. A mismatch or failed lookup fails the job. A maintainer must investigate upstream signatures, notices, size and security fixes. Automatic lockfile PR creation with new evidence is still outstanding. Dependabot is configured for Go and Actions dependency proposals.
+The last command checks the source register, VERSION and licensing. A nonzero result is expected while blocked. Add --include-pkg to package-report.py and --complete to release_catalog.py only after adding both native pkg-amd64 and pkg-arm64 directories. Partial inventory output omits download links. The preview never renames or signs any inputs.
+
+The upstream watch checks five stable tags and commits. Review advisory, license, binary pin and source changes before accepting an engine update. Dependabot proposes Go and Actions dependency updates. Regenerating pins from unreviewed downloads would defeat the identity check.
+
+## Required protected signing handoff
+
+The [publisher](../scripts/release.py) consumes an owner-approved signed bundle. The upstream production build and signing stage is outstanding. It must build from the exact protected main commit with final version metadata, test native installation and traffic, sign platform binaries and installers, notarize Apple packages, verify those signatures with platform tools, measure the final bytes and obtain approval. Preserve corresponding source, build instructions and third-party notices. Verify the [acceptance register](test-plan.md), supported platform matrix, size limits and release rollback plan. Do not copy the development outputs into a production artifact.
+
+The approved producer must upload a single flat Actions artifact named `approved-tunvexa-1.0.0-<full commit SHA>` in the same successful main push CI run. Include the following.
+
+- All 20 names generated by `targets("1.0.0")` in release_catalog.py and the optional verified bundles. The first release requires the Linux amd64 Xray bundle. Optional bundle names follow tunvexa-engine_version_system_arch.tar.gz or .zip as enforced in release.py.
+- Six per-target CycloneDX files named sbom-system-arch.cdx.json, release.json, COMPATIBILITY.md, RELEASE_NOTES.md, LICENSE, THIRD_PARTY_NOTICES.md, provenance.intoto.jsonl and tunvexa_1.0.0_source.tar.gz.
+- SHA256SUMS in ascending ASCII filename order, lower-case hexadecimal and two spaces before each filename, with LF endings. Cover every file except SHA256SUMS and its detached signature SHA256SUMS.asc. Use the approved project signing identity. No private key may appear in an artifact, repository, step output or log.
+
+The signed release.json records repository, version, commit, gates G0 through G9, owner_approval, license_approval, packages and optional_engines. Package records keyed by filename include target, package and payload in bytes, sha256, native_install, native_runtime, signature and Apple installer notarization. Payload includes mandatory runtimes. Optional records require package, payload, sha256 and native_runtime. The publisher requires signed PASS decisions and checks sizes and digests. Native test logs, platform certificate chains, attestation verification and legal approval must be reviewed by the signing stage. A signed statement cannot independently establish them.
+
+## Publication safeguards
+
+1. Configure protected main with required checks, a restricted production environment with independent approval and tag protection. Establish the reviewed public keyring at packaging/release-keyring.gpg and pin its SHA-256 separately as the production variable RELEASE_KEYRING_SHA256. Provision the private signing identity only inside an approved signing service. Establish redistribution rights before uploading binaries to a public repository.
+2. Keep TUNVEXA_RELEASE_VERSION unset until the owner authorizes v1.0.0. After approval, set it to 1.0.0. Both manual and automatic paths require that value. The [release workflow](../.github/workflows/release.yml) validates the repository, protected branch, exact HEAD and successful ci.yml push run. It excludes pull-request builds. Only the production job requests contents write permission.
+3. The job verifies the signed manifest and exact expected filenames before opening a draft. It checks all uploaded asset digests, the draft identity, current main and tag absence before publication. A normal failure attempts to remove only its own unpublished draft. Investigate interrupted attempts manually for an orphaned draft or tag. No automatic tag rewrite or deletion is implemented.
+4. Retry through workflow_dispatch using the same successful run ID while the artifact exists and main still points to that SHA. An identical published release is a no-op. A mismatched release or pre-existing tag blocks a new publication. Disable the first-release switch after publication.
+
+These workflows are local changes until reviewed and merged. The publisher has offline policy tests and a local detached-signature check. Hosted workflow execution, production signing, an end-to-end draft exercise and the live publish API remain unverified. No release or tag has been created.

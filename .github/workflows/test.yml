@@ -1,0 +1,85 @@
+name: Generated files, unit tests and fuzzing
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.5'
+          check-latest: false
+          cache-dependency-path: |
+            go.sum
+            go.work.sum
+            tools/core/go.sum
+      - name: Verify generated templates and module checksums
+        run: |
+          make generate
+          git diff --exit-code -- internal/ui/wizard
+          make check
+          (cd tools/core && go test -race -tags with_quic,with_utls ./...)
+          python3 scripts/stability_test.py
+      - run: go test -parallel 4 -run '^$' -fuzz FuzzWireGuard -fuzztime=6s ./internal/wireguard
+      - run: go test -parallel 4 -run '^$' -fuzz FuzzOpenVPN -fuzztime=6s ./internal/openvpn
+      - run: go test -parallel 4 -run '^$' -fuzz FuzzAnyConnect -fuzztime=6s ./internal/anyconnect
+      - run: go test -parallel 4 -run '^$' -fuzz FuzzSubscriptionURL -fuzztime=6s ./internal/subscriptions
+      - run: go test -parallel 4 -run '^$' -fuzz FuzzManagedStart -fuzztime=6s ./internal/engine
+      - run: go test -parallel 4 -run '^$' -fuzz FuzzSSHManagement -fuzztime=6s ./internal/network
+  native-smoke:
+    name: Native parser and controller checks (${{ matrix.os }} ${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: ubuntu-24.04-arm, os: linux, arch: arm64}
+          - {runner: windows-2025, os: windows, arch: amd64}
+          - {runner: windows-11-arm, os: windows, arch: arm64}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    env:
+      GOTOOLCHAIN: go1.27.5
+      CGO_ENABLED: '0'
+      EXPECTED_OS: ${{ matrix.os }}
+      EXPECTED_ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.5'
+          check-latest: false
+          cache-dependency-path: |
+            go.sum
+            go.work.sum
+            tools/core/go.sum
+      - name: Check native inputs and version output
+        shell: bash
+        run: |
+          set -eu
+          test "$(go env GOHOSTOS)" = "$EXPECTED_OS"
+          test "$(go env GOHOSTARCH)" = "$EXPECTED_ARCH"
+          go test -count=1 ./internal/domain ./internal/profiles ./internal/wireguard ./internal/openvpn ./internal/anyconnect
+          info="$(go run -mod=readonly -buildvcs=false ./cmd/tunvexa version --json)"
+          printf '%s\n' "$info" | grep -F "\"os\":\"$EXPECTED_OS\""
+          printf '%s\n' "$info" | grep -F "\"arch\":\"$EXPECTED_ARCH\""
+
+      - name: Native Linux ARM64 proxy, encrypted workspace and user installation
+        if: matrix.os == 'linux' && matrix.arch == 'arm64'
+        env:
+          TVX_STOCK_PEER: '1'
+          CGO_ENABLED: '1'
+        run: |
+          out="$RUNNER_TEMP/arm"
+          make matrix stress OUT="$out"
+          cat "$out/protocol-results.md" >> "$GITHUB_STEP_SUMMARY"
+          python3 scripts/installation-test.py "$out/tunvexa"
+          python3 scripts/pty-test.py "$out/tunvexa"

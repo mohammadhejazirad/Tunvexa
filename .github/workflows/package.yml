@@ -1,0 +1,136 @@
+name: Internal packages and distribution catalog
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.5'
+          check-latest: false
+          cache-dependency-path: |
+            go.sum
+            go.work.sum
+            tools/core/go.sum
+      - name: Prepare installer tools on the disposable runner
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends msitools wixl squashfs-tools libarchive-tools zstd
+          sh scripts/appimage-inputs.sh "$RUNNER_TEMP/appimage-inputs"
+      - name: Build, check contents and exercise isolated dpkg transactions
+        run: make package OUT="$RUNNER_TEMP/build"
+      - name: Build both MSI and AppImage architectures and verify all 18 packages
+        run: |
+          out="$RUNNER_TEMP/build"
+          python3 scripts/msi.py "$out"
+          python3 scripts/appimage.py "$out" "$RUNNER_TEMP/appimage-inputs"
+          python3 scripts/package-report.py "$out" > "$RUNNER_TEMP/verified.json"
+          python3 scripts/release_catalog.py "$RUNNER_TEMP/verified.json" >> "$GITHUB_STEP_SUMMARY"
+          python3 scripts/release_catalog_test.py
+          python3 scripts/release_test.py
+      - run: python3 scripts/package_report_test.py "$RUNNER_TEMP/build"
+      - run: python3 scripts/macos-test.py "$RUNNER_TEMP/build"
+      - name: Preserve internal verification packages
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: internal-packages-${{ github.sha }}
+          path: |
+            ${{ runner.temp }}/build/packages/
+            ${{ runner.temp }}/build/msi/
+            ${{ runner.temp }}/build/appimage/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+  macos:
+    name: Internal Apple package (${{ matrix.arch }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {runner: macos-26-intel, arch: amd64}
+          - {runner: macos-26, arch: arm64}
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 45
+    env:
+      GOTOOLCHAIN: go1.27.5
+      CGO_ENABLED: '0'
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.5'
+          check-latest: false
+          cache-dependency-path: |
+            go.sum
+            go.work.sum
+            tools/core/go.sum
+      - name: Test native parsers, build and inspect the unsigned package
+        run: |
+          set -eu
+          umask 077
+          test "$(go env GOOS)" = darwin
+          test "$(go env GOARCH)" = "$ARCH"
+          go test -count=1 ./internal/domain ./internal/profiles ./internal/wireguard ./internal/openvpn ./internal/anyconnect
+          out="$RUNNER_TEMP/build"
+          folder="$out/cross/darwin-$ARCH"
+          mkdir -p "$folder"
+          go build -trimpath -mod=readonly -buildvcs=false -ldflags="-s -w" -o "$folder/tunvexa" ./cmd/tunvexa
+          sh tools/core/build.sh "$folder/tunvexa-core"
+          python3 scripts/inventory.py "$folder" "darwin-$ARCH"
+          python3 scripts/macos.py "$out" "$ARCH"
+          (cd "$out/pkg-$ARCH" && shasum -a 256 -c SHA256SUMS)
+      - name: Retain internal Apple package and checksums
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: internal-pkg-${{ matrix.arch }}-${{ github.sha }}
+          path: ${{ runner.temp }}/build/pkg-${{ matrix.arch }}/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
+
+  catalog:
+    needs: [verify, macos]
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: internal-packages-${{ github.sha }}
+          path: ${{ runner.temp }}/bundle
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: internal-pkg-amd64-${{ github.sha }}
+          path: ${{ runner.temp }}/bundle/pkg-amd64
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: internal-pkg-arm64-${{ github.sha }}
+          path: ${{ runner.temp }}/bundle/pkg-arm64
+      - name: Recheck all downloaded files and group by platform and architecture
+        run: |
+          mkdir "$RUNNER_TEMP/catalog"
+          python3 scripts/package-report.py "$RUNNER_TEMP/bundle" --include-pkg > "$RUNNER_TEMP/catalog/packages.json"
+          python3 scripts/release_catalog.py "$RUNNER_TEMP/catalog/packages.json" --complete > "$RUNNER_TEMP/catalog/Downloads.md"
+          cat "$RUNNER_TEMP/catalog/Downloads.md" >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: internal-catalog-${{ github.sha }}
+          path: ${{ runner.temp }}/catalog/
+          if-no-files-found: error
+          retention-days: 7

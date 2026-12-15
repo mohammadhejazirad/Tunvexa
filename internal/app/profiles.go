@@ -37,11 +37,22 @@ func (f Filter) Profiles(all []domain.Profile) ([]domain.Profile, error) {
 	}
 	switch f.Sort {
 	case "":
-	case "label", "protocol", "updated":
+	case "label", "protocol", "updated", "latency":
 		slices.SortStableFunc(result, func(a, b domain.Profile) int {
 			switch f.Sort {
 			case "updated":
 				return b.Updated.Compare(a.Updated)
+			case "latency":
+				ak, bk := tested(a), tested(b)
+				if ak != bk {
+					if ak {
+						return -1
+					}
+					return 1
+				}
+				if ak && a.LatencyMS != b.LatencyMS {
+					return cmp.Compare(a.LatencyMS, b.LatencyMS)
+				}
 			case "protocol":
 				if c := cmp.Compare(a.Protocol, b.Protocol); c != 0 {
 					return c
@@ -50,9 +61,13 @@ func (f Filter) Profiles(all []domain.Profile) ([]domain.Profile, error) {
 			return cmp.Compare(strings.ToLower(a.Label), strings.ToLower(b.Label))
 		})
 	default:
-		return nil, domain.Fail(domain.Invalid, "Sort by label, protocol or updated.")
+		return nil, domain.Fail(domain.Invalid, "Sort by label, protocol, updated or latency.")
 	}
 	return result, nil
+}
+
+func tested(p domain.Profile) bool {
+	return p.TestStatus != "" && p.TestStatus != "Not Tested"
 }
 
 func (s *snapshot) usable(p domain.Profile) error {
@@ -91,7 +106,7 @@ func (s Store) Clone(id, label string) (domain.Profile, error) {
 			copy.Created = time.Now().UTC()
 			copy.Updated = copy.Created
 			copy.Favorite = false
-			st.Records = append(st.Records, record{Meta: copy, Out: r.Out})
+			st.Records = append(st.Records, record{Meta: copy, Out: r.Out, WG: r.WG, OVPN: r.OVPN, OC: r.OC})
 			return nil
 		}
 		return missing
@@ -100,6 +115,9 @@ func (s Store) Clone(id, label string) (domain.Profile, error) {
 }
 
 func (s Store) Replace(id string, data []byte, format string) error {
+	if native(format) {
+		return s.replaceNative(id, data, format)
+	}
 	nodes, e := profiles.ParseAs(data, format)
 	if e != nil {
 		return e
@@ -117,6 +135,9 @@ func (s Store) Replace(id string, data []byte, format string) error {
 			if r.Meta.Source != "" {
 				return domain.Fail(domain.Policy, "Subscription profiles are managed by the source. Clone to edit a local copy.")
 			}
+			r.OC = nil
+			r.WG = nil
+			r.OVPN = nil
 			r.Out = n.Out
 			r.Meta.Protocol = protocolName(r.Out)
 			r.Meta.Transport = r.Out.Network()

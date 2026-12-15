@@ -123,3 +123,48 @@ func TestFilter(t *testing.T) {
 		t.Fatal(e, rows)
 	}
 }
+
+func TestNativeVault(t *testing.T) {
+	base := t.TempDir()
+	s := Store{filepath.Join(base, "data"), []byte("synthetic passphrase")}
+	profile := []byte(`{"server":"https://192.0.2.2:443","username":"lab","authgroup":"staff","password":"sensitive-lab-value"}`)
+	for i := range 2 {
+		d, e := s.ImportAs(profile, false, "anyconnect", "Team")
+		if e != nil || d.Added != 1-i || d.Duplicates != i {
+			t.Fatal(d, e)
+		}
+	}
+	if e := s.Validate(); e != nil {
+		t.Fatal(e)
+	}
+	all, e := s.List()
+	if e != nil || len(all.Profiles) != 1 || all.Profiles[0].Protocol != "anyconnect" {
+		t.Fatal(e)
+	}
+	id := all.Profiles[0].ID
+	if _, e = s.Resolve(id); e != ErrNative {
+		t.Fatal("native profile routed through proxy", e)
+	}
+	if _, e = s.Clone(id, "second"); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.Replace(id, []byte("http://127.0.0.1:8080"), "uri"); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.Validate(); e != nil {
+		t.Fatal(e)
+	}
+	if e = s.Replace(id, profile, "anyconnect"); e != nil {
+		t.Fatal(e)
+	}
+	public := filepath.Join(base, "redacted")
+	if e = s.Export(id, public, false); e != nil {
+		t.Fatal(e)
+	}
+	for _, path := range []string{public, filepath.Join(s.Dir, "profiles.vault")} {
+		data, e := os.ReadFile(path)
+		if e != nil || strings.Contains(string(data), "sensitive-lab-value") || strings.Contains(string(data), "192.0.2.2") {
+			t.Fatal("private data exposed")
+		}
+	}
+}

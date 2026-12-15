@@ -11,18 +11,33 @@ import (
 )
 
 type panel struct {
-	report app.Report
-	page   *tui.State[int]
-	setup  bool
+	report  app.Report
+	page    *tui.State[int]
+	setup   bool
+	install bool
 }
 
 func (p *panel) KeyMap() tui.KeyMap {
 	back := func(e tui.KeyEvent) { e.App().Stop() }
-	next := func(e tui.KeyEvent) { p.page.Set(1 - p.page.Get()) }
+	next := func(e tui.KeyEvent) { p.page.Set((p.page.Get() + 1) % 2) }
 	return tui.KeyMap{
 		tui.On(tui.Rune('q'), back), tui.On(tui.KeyEscape, back), tui.On(tui.KeyCtrlC, back),
 		tui.On(tui.KeyTab, next), tui.On(tui.KeyLeft, next), tui.On(tui.KeyRight, next),
+		tui.On(tui.Rune('i'), func(e tui.KeyEvent) {
+			if p.report.OS == "linux" && (p.report.Arch == "amd64" || p.report.Arch == "arm64") {
+				p.page.Set(2)
+			}
+		}),
+		tui.On(tui.Rune('y'), func(e tui.KeyEvent) {
+			if p.page.Get() == 2 {
+				p.install = true
+				e.App().Stop()
+			}
+		}),
 		tui.On(tui.KeyEnter, func(e tui.KeyEvent) {
+			if p.page.Get() == 2 {
+				return
+			}
 			if p.page.Get() == 0 {
 				next(e)
 				return
@@ -94,37 +109,78 @@ func (p *panel) Render(app *tui.App) *tui.Element {
 			tui.WithText("Enter Portable setup Esc Back"),
 		)
 		__tui_0.AddChild(__tui_12)
-	} else {
-		__tui_13 := tui.New(
-			tui.WithText("Prepare this portable workspace"),
-			tui.WithTextStyle(tui.NewStyle().Bold()),
-		)
-		__tui_0.AddChild(__tui_13)
+		if p.report.OS == "linux" && (p.report.Arch == "amd64" || p.report.Arch == "arm64") {
+			__tui_13 := tui.New(
+				tui.WithText("i Review user installation"),
+			)
+			__tui_0.AddChild(__tui_13)
+		}
+	} else if p.page.Get() == 2 {
 		__tui_14 := tui.New(
-			tui.WithText("Create or verify a private data directory and lock."),
+			tui.WithText("Install user proxy files"),
+			tui.WithTextStyle(tui.NewStyle().Bold()),
 		)
 		__tui_0.AddChild(__tui_14)
 		__tui_15 := tui.New(
-			tui.WithText("No downloads, elevated privileges or system changes."),
+			tui.WithText("~/.local/lib/tunvexa/ Controller and verified core"),
 		)
 		__tui_0.AddChild(__tui_15)
 		__tui_16 := tui.New(
-			tui.WithText("Existing profiles are preserved."),
+			tui.WithText("~/.config/systemd/user/tunvexad.service"),
 		)
 		__tui_0.AddChild(__tui_16)
 		__tui_17 := tui.New(
-			tui.WithText("To undo, remove only newly created empty workspace files."),
+			tui.WithText("No downloads, root access or service activation."),
 		)
 		__tui_0.AddChild(__tui_17)
 		__tui_18 := tui.New(
-			tui.WithWidth(0),
-			tui.WithHeight(1),
+			tui.WithText("Tunnel is unavailable. Distribution approval pending."),
 		)
 		__tui_0.AddChild(__tui_18)
 		__tui_19 := tui.New(
-			tui.WithText("Enter Prepare Tab Doctor Esc Cancel"),
+			tui.WithText("Undo with uninstall --user --yes. Vault retained."),
 		)
 		__tui_0.AddChild(__tui_19)
+		__tui_20 := tui.New(
+			tui.WithWidth(0),
+			tui.WithHeight(1),
+		)
+		__tui_0.AddChild(__tui_20)
+		__tui_21 := tui.New(
+			tui.WithText("y Confirm installation Esc Cancel"),
+		)
+		__tui_0.AddChild(__tui_21)
+	} else {
+		__tui_22 := tui.New(
+			tui.WithText("Prepare this portable workspace"),
+			tui.WithTextStyle(tui.NewStyle().Bold()),
+		)
+		__tui_0.AddChild(__tui_22)
+		__tui_23 := tui.New(
+			tui.WithText("Create or verify a private data directory and lock."),
+		)
+		__tui_0.AddChild(__tui_23)
+		__tui_24 := tui.New(
+			tui.WithText("No downloads, elevated privileges or system changes."),
+		)
+		__tui_0.AddChild(__tui_24)
+		__tui_25 := tui.New(
+			tui.WithText("Existing profiles are preserved."),
+		)
+		__tui_0.AddChild(__tui_25)
+		__tui_26 := tui.New(
+			tui.WithText("To undo, remove only newly created empty workspace files."),
+		)
+		__tui_0.AddChild(__tui_26)
+		__tui_27 := tui.New(
+			tui.WithWidth(0),
+			tui.WithHeight(1),
+		)
+		__tui_0.AddChild(__tui_27)
+		__tui_28 := tui.New(
+			tui.WithText("Enter Prepare Tab Doctor Esc Cancel"),
+		)
+		__tui_0.AddChild(__tui_28)
 	}
 
 	return __tui_0
@@ -140,6 +196,7 @@ func (p *panel) updatePropsFields(fresh tui.Component) {
 	}
 	p.report = f.report
 	p.setup = f.setup
+	p.install = f.install
 }
 
 func (p *panel) UpdateProps(fresh tui.Component) {

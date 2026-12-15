@@ -1,0 +1,15 @@
+[Unit]
+Description=Tunvexa user proxy supervisor
+
+[Service]
+Type=exec
+ExecStart=%h/.local/lib/tunvexa/tunvexa daemon run
+Restart=on-failure
+RestartSec=5
+UMask=0077
+NoNewPrivileges=yes
+LimitCORE=0
+TimeoutStopSec=15
+
+[Install]
+WantedBy=default.target

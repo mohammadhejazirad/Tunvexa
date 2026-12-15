@@ -43,7 +43,7 @@ func (m *model) traffic(w, h int) []string {
 	}
 	row := m.paint("DOWN  "+down, mint, surface, true) + "      " + m.paint("UP  "+up, indigo, surface, true)
 	rows := []string{row, fmt.Sprintf("Total %s received   %s sent", units(float64(t.Download)), units(float64(t.Upload)))}
-	if h >= 8 && len(m.history) > 0 {
+	if !m.reduce && h >= 8 && len(m.history) > 0 {
 		glyphs := []rune("▁▂▃▄▅▆▇█")
 		if m.ascii {
 			glyphs = []rune(".:-=+*#@")

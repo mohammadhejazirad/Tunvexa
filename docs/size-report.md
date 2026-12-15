@@ -1,35 +1,73 @@
-# Development size report, 2026-12-15
+# Development size and performance, 2026-12-16
 
-Decimal bytes. Go 1.27.5, CGO disabled, trimpath, buildvcs disabled and stripped binaries. `make cross` builds both programs for six targets. The worker uses with_quic and with_utls. Only the Linux amd64 worker is enabled by the runtime pin.
+All sizes are decimal bytes for 2c5038d. The local build used Go 1.27.5, CGO disabled, trimpath, buildvcs disabled and stripped binaries. The worker uses with_quic and with_utls. Only the Linux amd64 worker is enabled by the runtime pin. See [build identities and reproduction](release-evidence.md).
 
 | Target | Controller | Worker | Executables combined | Decimal MB |
 |---|---:|---:|---:|---:|
-| Linux amd64 | 10,506,400 | 22,626,464 | 33,132,864 | 33.133 |
-| Linux arm64 | 9,633,952 | 20,840,608 | 30,474,560 | 30.475 |
-| Windows amd64 | 10,730,496 | 22,168,576 | 32,899,072 | 32.899 |
-| Windows arm64 | 9,705,984 | 19,984,384 | 29,690,368 | 29.690 |
-| macOS amd64 | 10,599,664 | 22,129,824 | 32,729,488 | 32.729 |
-| macOS arm64 | 9,781,794 | 20,530,594 | 30,312,388 | 30.312 |
+| Linux amd64 | 11,333,792 | 24,039,584 | 35,373,376 | 35.373 |
+| Linux arm64 | 10,354,848 | 22,151,328 | 32,506,176 | 32.506 |
+| Windows amd64 | 11,399,168 | 23,575,040 | 34,974,208 | 34.974 |
+| Windows arm64 | 10,314,752 | 21,112,320 | 31,427,072 | 31.427 |
+| macOS amd64 | 11,269,600 | 22,950,992 | 34,220,592 | 34.221 |
+| macOS arm64 | 10,403,314 | 21,300,514 | 31,703,828 | 31.704 |
 
-The initial standalone engine spike measured 45,314,208 bytes including gVisor and WireGuard and 40,652,960 bytes with the two proxy tags. The first complete controller and updated standalone command totaled 51,036,480 bytes. That combination failed the hard limit. [ADR 4](architecture.md) describes the smaller isolated library host. No UPX or remote runtime download is involved.
+Every measured compressed base is below the 30 MB goal. All six executable pairs exceed that goal. The measured packages and current required files each fit within 50 MB. New mandatory components including helpers and drivers require a fresh size gate. [ADR 4](architecture.md) records the separate worker decision after a full upstream command and controller exceeded 50 MB. There is no UPX packing or mandatory runtime download for the Linux amd64 proxy.
 
-## Linux amd64 internal archive
+## Internal archives and installers
 
-`make measure` builds and verifies the worker, generates notices and inventory, archives the two executables with those documents, the license status, GPL text and README, extracts the archive into a new temporary directory and runs verification and the dashboard there.
+The [machine-readable manifest](package-sizes.json) lists the exact filenames, hashes and AppImage runtime sizes. Payload means the logical bytes of the extracted regular files. Installer database, filesystem overhead and peak staging space depend on the target. For AppImage, the runtime is part of the outer file. See [packaging tests](packaging.md).
 
-| Item | Bytes | Decimal MB |
+| Package | amd64 compressed | amd64 payload | arm64 compressed | arm64 payload |
+|---|---:|---:|---:|---:|
+| Linux .tar.gz | 13,769,255 | 35,592,405 | 12,339,947 | 32,725,205 |
+| Linux .deb | 14,020,942 | 35,592,649 | 12,622,026 | 32,725,449 |
+| Linux .rpm | 14,416,659 | 35,592,649 | 12,941,404 | 32,725,449 |
+| Linux .apk | 14,531,821 | 35,593,103 | 13,049,695 | 32,725,903 |
+| Linux .pkg.tar.zst | 13,911,300 | 35,592,649 | 12,448,926 | 32,725,449 |
+| Linux .AppImage | 13,621,752 | 35,609,038 | 12,208,648 | 32,741,838 |
+| Windows .zip | 13,671,409 | 35,184,187 | 12,011,157 | 31,637,051 |
+| Windows .msi | 14,367,744 | 35,184,187 | 12,660,736 | 31,637,051 |
+| macOS .tar.gz | 13,257,728 | 34,427,953 | 12,188,468 | 31,911,189 |
+
+The Linux amd64 portable archive plus extracted files totaled 49,361,660 logical bytes. Allocated space for the archive and extracted payload was 49,389,568 bytes using st_blocks during direct extraction. This excludes directory metadata, cache, build tools and unrelated activity. The separate Linux amd64 user installer wrote 35,373,660 logical bytes for both executables, marker and inactive unit. Full system installs on native targets, including signed macOS packages, remain unmeasured.
+
+| Separate Linux amd64 component | Bytes | Scope |
+|---|---:|---|
+| Recovery helper | 3,891,360 | Standalone isolated Linux build, excluded from all user packages |
+| Controller, worker and recovery helper | 39,264,736 | Executables only, excludes native tools and libraries |
+| Optional Xray archive | 12,213,324 | Includes notices, SBOM, build files and module lock |
+| Extracted Xray archive | 32,547,497 | All regular files |
+| Xray executable | 32,333,984 | Separate custom build |
+| Controller, base worker and Xray | 67,707,360 | Executables only |
+| wg | 97,648 | External tool, excludes libraries and kernel |
+| OpenVPN | 998,240 | External tool, excludes libraries |
+| OpenConnect | 71,984 | External tool, excludes libraries |
+| Patched lab peer | 40,849,568 | Test infrastructure only |
+
+The complete installation with every optional engine, driver and library is unmeasured. No single all-engine bundle is offered.
+
+## Observed performance
+
+The [PTY measurement](../scripts/terminal_metrics.py) records time to the first TUNVEXA text, idle RSS and CPU over ten seconds, and the 95th percentile of 40 alternating key-to-body-label transitions on a 100×28 PTY. The VM runs the first controller process after boot on an in-memory root. This omits storage cold-cache delay.
+
+| Measurement | Ubuntu amd64 workstation | KVM, 2 vCPUs and 1 GiB |
 |---|---:|---:|
-| Internal tar.gz | 12,961,197 | 12.961 |
-| Extracted files | 33,343,692 | 33.344 |
-| Archive plus extracted files | 46,304,889 | 46.305 |
-| Allocated payload at extraction completion | 46,329,856 | 46.330 |
-| Separate upstream test server, lab only | 40,845,472 | 40.845 |
+| First frame | 43.29 ms | 40.56 ms |
+| Page switch p95 | 24.18 ms | 24.03 ms |
+| Idle RSS | 15,347,712 B | 16,879,616 B |
+| Idle CPU, one core | 0.1% | 0.3% |
+| Active foreground controller / worker RSS after 32 KiB | 16,531,456 / 23,699,456 B | 15,777,792 / 21,336,064 B |
+| Managed connect including unlock and status polling | 277.34 ms | 306.96 ms |
+| Managed daemon / worker RSS at 35 s / 30 s | 17,084,416 / 25,767,936 B | 14,061,568 / 23,728,128 B |
+| Managed daemon / worker CPU, one core | 0.000% / 0.057% | 0.000% / 0.033% |
+| Managed daemon / worker file descriptors | 12 / 11 | 11 / 9 |
+| Single HTTP upstream | 258.65 MB/s | 382.44 MB/s |
+| Standalone upstream core plus HTTP upstream | 245.09 MB/s | 335.68 MB/s |
+| Tunvexa plus HTTP upstream | 248.61 MB/s | 320.02 MB/s |
+| Difference from matched standalone path | 1.43% higher | 4.67% lower |
 
-The third line sums logical file sizes. The fourth uses st_blocks for the archive and extracted payload files, which are written directly without staging copies. It excludes directory metadata, cache and unrelated filesystem activity. The archive is an unsigned development measurement and excludes unimplemented services, drivers, installers and optional engines. Final base, peak unpack and full optional installation sizes are NOT RUN for all platforms. The measured extracted pair exceeds the 30 MB goal and stays below the 50 MB cap. Repeat the size gate with every mandatory dependency and signed package.
+Both paths ran with the same worker build. These samples do not establish a consistent speed difference. See the [measurement scope](performance-results.md).
 
-## Local performance samples
+Run `make measure` and `TVX_BATCH_ROUNDS=100 TVX_SAMPLE_SECONDS=35 python3 -u scripts/cli-test.py "$HOME/.cache/tunvexa-dev/tunvexa"` after `make integration`. The [benchmark](../scripts/cli-test.py) rotates three paths, takes twelve samples per path, and verifies eight 1 MiB HTTPS downloads per sample. The matched paths both have two loopback relays. Earlier one-hop comparisons include the extra relay and cannot isolate controller overhead. The 35-second host and 30-second guest CPU and RSS window follows the throughput workload and downloads a payload about every ten seconds. These are local samples with scheduler noise. A zero CPU reading means no measured process ticks in that interval. See also [unlocked vault measurements](performance-results.md#encrypted-profile-lists). Internet throughput, sustained saturation, physical display delay and cold-disk startup need separate measurements.
 
-- `make measure` on a 100×28 local PTY observed 43.76 ms to the first TUNVEXA text, 14,659,584 bytes idle RSS and 0.2% of one CPU during ten seconds. The 95th percentile over 40 alternating dashboard and help keystrokes was 24.92 ms to the first distinct body label on the PTY stream.
-- `make integration` sampled RSS after a 32,768-byte transfer through the CLI. The controller used 15,654,912 bytes and the worker used 21,946,368 bytes, totaling 37,601,280 bytes. RSS can include shared pages. This observation excludes the independent lab server, test client and peak vault unlock memory.
-- A previous run measured 82,345,984 controller bytes and 22,421,504 worker bytes, above the 100 MB goal. Reclaiming the temporary Argon2id arena once before a long-lived proxy session reduced retained memory. Argon2id still requires 64 MiB per derivation. No KDF parameter was lowered.
-- The [stress test](../internal/engine/stress_linux_test.go) covers 100 more sessions after warm-up. These observations concern a warm developer host. Cold startup on a 2-vCPU reference VM, active UI memory, sustained throughput, E2E input-to-display latency, long-run trend and comparative overhead are NOT RUN.
+The [stress test](../internal/engine/stress_linux_test.go) completed 100 VLESS cycles after warm-up. It observed 7 descriptors and 2 goroutines at warm-up and after each 25 runs in the test process. Two independent 24-hour runs were started, covering a loopback proxy and VLESS with repeated network link changes. No final memory growth or long-duration success is recorded here.

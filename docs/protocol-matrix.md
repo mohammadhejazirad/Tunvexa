@@ -1,26 +1,52 @@
-# Protocol evidence, 2026-12-15
+# Protocol and engine evidence
 
-The [generated per-case results](protocol-results.md) cover Linux amd64, Ubuntu 26.04.1, kernel 7.0.0-48-generic, the development worker linked with sing-box v1.14.9 and a separate local upstream lab server. Both processes used the same pinned upstream library. These results establish interoperability with that lab server only.
+2026-12-15 to 2026-12-16 · Ubuntu 26.04.1 amd64 · Linux 7.0.0-48-generic. Results are limited to controlled local servers. Tunnel PASS means the adapter and packet path worked in an isolated lab. The [installed CLI and daemon test](network-recovery.md#daemon-controlled-tunnel) covers 17 configurations with a separately provisioned system service in KVM. Other tunnel results concern adapter tests. Host deployment remains blocked.
 
-Run `make integration` for the whole loopback lab. Use `make matrix` to repeat the two protocol suites with race detection and generate protocol-results.md in the private build directory. The [report generator](../scripts/protocol-evidence.py) requires a test event for each expected variant and payload test. A skip, missing result, failure or unexpected test fails the command.
+Trojan TLS HTTPUpgrade with the stock sing-box 1.14.9 server is **intermittent**. In the [latest 350 stock trials](trojan-trials.json), 345 passed. Five failures involved two IPv6 destinations, a reconnect, a duplex transfer and a peer-resolved name. There were five short-header diagnostics. The [corrected test peer](provenance.md#trojan-lab-peer) passed 500 of 500 complete trials in a separate namespace with the same unmodified client. See [earlier failures](release-evidence.md#failed-trials-and-limits). The results below use the corrected peer for this combination. Release remains blocked for the stock pairing.
 
-## What passed
+## Linux amd64
 
-- **26 IPv4 cases.** Each required an HTTPS origin response through both the local SOCKS5 and HTTP CONNECT ports. The fourteen [TestDataPlane](../internal/engine/engine_test.go) cases start and stop the supervisor and exercise the control channel. The twelve positive [TestTLSLab](../internal/engine/tls_test.go) cases run the same verified worker directly with a test-only trust root and the same probe function. They use share URI imports. The TLS origin is separate from authentication and encryption of the proxy leg.
-- **22 UDP cases.** The [payload test](../internal/engine/payload_test.go) requires a random 1,024-byte payload, delivery to a loopback UDP server and the exact response through a SOCKS5 UDP association. SOCKS4, SOCKS4a and HTTP(S) CONNECT are excluded. This measurement is independent of the carrier protocol.
-- **24 IPv6 destination cases.** Both local IPv4 listeners reached an HTTPS target on ::1 through the IPv4 upstream. SOCKS4 and SOCKS4a were excluded. IPv6 proxy listeners and IPv6 transport to the upstream remain untested.
-- **Authentication failures.** The TLS lab rejected a wrong REALITY public key, wrong Trojan password and incorrect server name. The REALITY server used ephemeral X25519 keys and a second local TLS handshake server. The data plane test also checked untrusted origin certificates and loss of the upstream.
-- **Remote hostname.** The [CLI process test](../scripts/cli-test.py) used origin.invalid, a test certificate with that hostname, and a predefined hosts mapping on the upstream HTTP proxy. Both probe paths succeeded. The same test connected through HTTP outbounds imported from an HTTPS Clash subscription, Base64 URI, Xray JSON and sing-box JSON.
+| Protocol | Engine | Proxy | Tunnel lab | Scope |
+|---|---|---|---|---|
+| VLESS | sing-box 1.14.9 | PASS | PASS | Proxy TCP, WebSocket, gRPC, HTTPUpgrade, TLS and REALITY with and without Vision. Managed full TUN over TCP/TLS with or without Vision, plus TLS over WebSocket, gRPC and HTTPUpgrade in KVM. Full TUN over TCP, TLS and REALITY with and without Vision, plus verified TLS with WebSocket, gRPC and HTTPUpgrade. REALITY uses Chrome uTLS and a separate local TLS handshake endpoint. |
+| VLESS XHTTP | Xray-core 26.11.9, custom graph | PASS | NOT RUN | TLS, HTTP/2, packet-up and TCP targets only. |
+| VMess | sing-box 1.14.9 | PASS | PASS | Proxy TCP, WebSocket, gRPC and HTTPUpgrade with and without TLS. Split TUN over TCP, including a managed TLS session under the installed user unit in KVM. Full TUN with TLS over TCP, WebSocket, gRPC and HTTPUpgrade. The latter three also passed as managed full sessions. |
+| Trojan | sing-box 1.14.9 | PASS in lab, stock HTTPUpgrade FAIL | PASS in adapter lab | Proxy TLS with plain TCP, WebSocket, gRPC or HTTPUpgrade. Full TUN with TLS over the same four transports in the adapter lab. Managed activation excludes HTTPUpgrade because the stock peer failed repeated trials. |
+| Shadowsocks | sing-box 1.14.9 | PASS | PASS | AES-256-GCM, full TUN with TCP and UDP peer traffic. |
+| Shadowsocks 2022 | sing-box 1.14.9 | PASS | PASS | BLAKE3 AES-128-GCM, full TUN with TCP and UDP peer traffic. |
+| SOCKS4 | sing-box 1.14.9 | PASS | NOT RUN | Unauthenticated TCP and IPv4. |
+| SOCKS4a | sing-box 1.14.9 | PASS | NOT RUN | Unauthenticated TCP and IPv4. The peer resolved the private test name for both listeners. |
+| SOCKS5 | sing-box 1.14.9 | PASS | NOT RUN | User and password, TCP and UDP. Dynamic UDP relay endpoints need separate policy. |
+| HTTP CONNECT | sing-box 1.14.9 | PASS | NOT RUN | User and password, TCP targets. |
+| HTTPS CONNECT | sing-box 1.14.9 | PASS | NOT RUN | User and password, verified TLS, TCP targets. |
+| Hysteria2 | sing-box 1.14.9 | PASS | PASS | Password, TLS and QUIC, full TUN. |
+| TUIC | sing-box 1.14.9 | PASS | PASS | UUID, password, TLS and QUIC, full TUN. |
+| AnyTLS | sing-box 1.14.9 | PASS | PASS | Password, TLS, full TUN. |
+| WireGuard | Linux kernel and wireguard-tools 1.0.20250521-1ubuntu1 | NOT RUN | PASS | Kernel peers, preshared key, counters, two sessions and dual-stack payloads. |
+| OpenVPN | Ubuntu 2.7.0-1ubuntu1.4 | Unavailable | PASS | TCP and UDP, mutual TLS, password, private management, two sessions per transport and wrong password. IPv4 only. |
+| AnyConnect compatible | OpenConnect 9.12-3.3 | Unavailable | PASS | TLS, authgroup and password against ocserv 1.3.0-3. Two IPv4 transfers, wrong password and untrusted CA rejection. |
 
-## Untested scope
+The installed worker in the [Alpine 3.25.0 guest](packaging.md#additional-linux-transactions) on kernels 7.3.9-0-virt and 7.0.0-48-generic passed the same 33 sing-box variants, 33 duplex, 33 reconnect, 29 UDP per address family, 32 remote hostname, 31 IPv6 destination and five negative checks on Linux amd64. Other engines and tunnel modes are NOT RUN in that guest.
 
-| Area | Result | Missing evidence |
-|---|---|---|
-| WireGuard | NOT RUN | Native and userspace adapters, encrypted gateway traffic and recovery |
-| OpenVPN | NOT RUN | Validated adapter, TCP and UDP gateways, certificates and interactive credentials |
-| OpenConnect AnyConnect | NOT RUN | Audited adapter, ocserv and authorized representative gateway |
-| Xray and Mihomo native engines | NOT RUN | Independent binaries and native configuration tests |
-| Tunnel Mode | NOT RUN | Installed helper, protected routing, DNS, IPv6, management continuity and rollback |
-| Other platforms and public networks | NOT RUN | Native tests and authorized independent endpoints |
+## Other OS and architecture combinations
 
-Packet-capture leak analysis, broader remote DNS behavior, XHTTP, additional authentication and transport combinations, failover and vendor interoperability remain open. No result here establishes production suitability.
+This table applies to **each protocol and engine above**. Unavailable proxy modes stay unavailable. No native run was made on another target.
+
+| OS | Architecture | Proxy | Tunnel | Reason |
+|---|---|---|---|---|
+| Linux | arm64 | NOT RUN | NOT RUN | No native arm64 lab or reviewed worker pin. |
+| Windows | amd64 | NOT RUN | NOT RUN | Native IPC, services, drivers and lab pending. |
+| Windows | arm64 | NOT RUN | NOT RUN | Native IPC, services, drivers and arm64 engines pending. |
+| macOS | amd64 | NOT RUN | NOT RUN | Native components and Intel lab pending. |
+| macOS | arm64 | NOT RUN | NOT RUN | Native components and Apple Silicon lab pending. |
+
+See the [distribution and version register](compatibility.md) for all Linux targets and the [pinned components](provenance.md) for exact identities.
+
+## Test method and boundaries
+
+- `make matrix` generates [33 variant results](protocol-results.md) using the [event checker](../scripts/protocol-evidence.py). Missing, extra, skipped or failed tests fail the command. The worker and independent lab command both link the locked sing-box version. Each successful case probes HTTPS on both local listeners, posts and compares random 32,768-byte bodies on each path, closes the worker, reuses both ports and repeats with a fresh worker. The [14 supervisor cases](../internal/engine/engine_test.go) also test loss of the server. The [19 positive TLS cases](../internal/engine/tls_test.go) use imported URIs and private test trust. The five rejection cases cover wrong VLESS and VMess UUIDs, a wrong REALITY public key, a wrong Trojan password and an incorrect server name.
+- The [payload checks](../internal/engine/payload_test.go) include 29 exact 1,024-byte UDP echoes per IP family over SOCKS5 and 31 IPv6 HTTPS destinations through an IPv4 upstream. In 32 cases the peer alone maps a reserved .invalid hostname. Both listeners must carry a verified TLS request with the expected server name. This checks remote resolution for these requests. It does not establish host-wide DNS protection. A separate [process test](../scripts/cli-test.py) covers IPv6 loopback listeners and authenticated HTTP upstream hostname resolution. No public IPv6 upstream was tested.
+- `make offline-xray` exercises [five separate XHTTP cases](../internal/engine/xray_linux_test.go). Separate and authenticated mixed listeners, binary verification, transfer, reconnection, wrong UUID and untrusted CA checks are outside the 33 cases.
+- [Linux network tests](network-recovery.md) use an independent watchdog and two fresh namespaces. Each of the 22 TUN configurations verifies dual-stack HTTPS and UDP, DNS, SSH on port 43210, worker relaunch, blocked direct probes after removing tunnel routes and restoration. The separate [native VPN tests](../scripts/network-test.py) and [OpenConnect VM](../scripts/ocserv-vm.py) configure addresses and routes through a harness. They have no installed policy integration.
+- The separately provisioned managed tests use the stock server. In addition to VLESS, VMess and Trojan above, both Shadowsocks methods, Hysteria2, TUIC and AnyTLS passed full routing with worker restart. See the [policy and lease checks](network-recovery.md#daemon-controlled-tunnel).
+- uTLS coverage is limited to the reviewed REALITY fingerprint. Arbitrary multiplexing, other XHTTP modes, Mihomo execution, full DNS leak capture, long outages, full failover, representative Cisco gateways, interactive MFA, DTLS, SSO and posture checks remain open. No result validates Internet performance or general vendor interoperability.

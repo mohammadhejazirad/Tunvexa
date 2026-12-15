@@ -96,15 +96,19 @@ func (s Store) Subscribe(ctx context.Context, name, raw string, opts Subscriptio
 }
 
 func (s Store) download(ctx context.Context, src source, dry, viaProxy bool) (Diff, error) {
+	if src.Meta.Disabled {
+		return Diff{}, domain.Fail(domain.Policy, "Subscription is disabled. Enable it before refreshing.")
+	}
 	p := subscriptions.Policy{Format: src.Meta.Format, Timeout: time.Duration(src.Meta.TimeoutSeconds) * time.Second, PrivateIP: src.PrivateIP}
 	if viaProxy {
 		st, err := engine.Status(s.Dir, false)
 		if err != nil {
 			return Diff{}, err
 		}
-		if st.Phase != "Connected" || st.Ports.Validate() != nil || st.Verified.IsZero() || time.Since(st.Verified) > time.Minute {
-			return Diff{}, domain.Fail(domain.Policy, "No verified local proxy. Start a session in this workspace.")
+		if st.Ports.Authenticated || st.Phase != "Connected" || st.Ports.Validate() != nil || st.Verified.IsZero() || time.Since(st.Verified) > time.Minute {
+			return Diff{}, domain.Fail(domain.Policy, "This operation requires a verified session without local proxy authentication.")
 		}
+		p.Host = st.Ports.Host()
 		p.SOCKS = st.Ports.SOCKS
 	}
 	return s.refresh(ctx, src, dry, p.Fetch)

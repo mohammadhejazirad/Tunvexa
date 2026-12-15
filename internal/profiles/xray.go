@@ -19,6 +19,7 @@ type xStream struct {
 		Host, Path string
 		Headers    map[string]string
 	}
+	XHTTPSettings       *struct{ Host, Path, Mode string }
 	GRPCSettings        *struct{ ServiceName string }
 	HTTPUpgradeSettings *struct{ Host, Path string }
 }
@@ -50,12 +51,19 @@ func (s xStream) apply(out *Outbound) error {
 	default:
 		return unsupported
 	}
-	if s.WSSettings != nil && s.Network != "ws" || s.GRPCSettings != nil && s.Network != "grpc" || s.HTTPUpgradeSettings != nil && s.Network != "httpupgrade" {
+	if s.XHTTPSettings != nil && s.Network != "xhttp" || s.WSSettings != nil && s.Network != "ws" || s.GRPCSettings != nil && s.Network != "grpc" || s.HTTPUpgradeSettings != nil && s.Network != "httpupgrade" {
 		return unsupported
 	}
 	var host, path, service string
 	switch s.Network {
 	case "", "raw", "tcp":
+		return nil
+	case "xhttp":
+		v := s.XHTTPSettings
+		if v == nil {
+			return unsupported
+		}
+		out.Transport = &Transport{Type: "xhttp", Host: v.Host, Path: v.Path, Mode: v.Mode}
 		return nil
 	case "ws":
 		if v := s.WSSettings; v != nil {

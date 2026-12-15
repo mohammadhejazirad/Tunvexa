@@ -12,11 +12,11 @@ import (
 
 func TestDestination(t *testing.T) {
 	for _, s := range []string{"127.0.0.1", "::1", "10.0.0.1", "172.16.0.1", "192.168.1.1", "100.100.100.200", "169.254.169.254", "::ffff:127.0.0.1", "fc00::1", "fe80::1", "64:ff9b::a00:1", "192.0.2.1", "0.1.2.3", "2002::1", "168.63.129.16"} {
-		if public(netip.MustParseAddr(s)) {
+		if PublicAddress(netip.MustParseAddr(s)) {
 			t.Fatal(s)
 		}
 	}
-	if !public(netip.MustParseAddr("2606:4700:4700::1111")) || !public(netip.MustParseAddr("1.1.1.1")) {
+	if !PublicAddress(netip.MustParseAddr("2606:4700:4700::1111")) || !PublicAddress(netip.MustParseAddr("1.1.1.1")) {
 		t.Fatal("public address rejected")
 	}
 	for _, s := range []string{"file:///secret", "http://host/secret", "https://u:secret@host/path", "https://127.0.0.1/secret", "https://[::1]/secret", "https://169.254.169.254/secret"} {

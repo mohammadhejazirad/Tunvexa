@@ -1,0 +1,15 @@
+[Unit]
+Description=Tunvexa local network recovery
+
+[Socket]
+ListenSequentialPacket=/run/tunvexa/network.sock
+Accept=yes
+SocketUser=root
+SocketGroup=tunvexa-control
+SocketMode=0660
+DirectoryMode=0755
+RemoveOnStop=yes
+MaxConnections=8
+
+[Install]
+WantedBy=sockets.target

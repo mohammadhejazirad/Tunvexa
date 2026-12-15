@@ -20,6 +20,8 @@ import (
 	"tunvexa/internal/app"
 	"tunvexa/internal/domain"
 	"tunvexa/internal/engine"
+	"tunvexa/internal/installation"
+	"tunvexa/internal/network"
 	"tunvexa/internal/profiles"
 	"tunvexa/internal/storage"
 	"tunvexa/internal/ui"
@@ -28,7 +30,11 @@ import (
 const usage = `Tunvexa   Connect. Route. Protect.   Internal development build
 
 tunvexa [options] [command]
-  version | doctor [--check-network --probe HTTPS_URL] | engines verify
+  version | doctor [--check-network --probe HTTPS_URL]
+  engines list | engines verify [--engine xray|wireguard --file PATH]
+  install | repair | uninstall --user (--dry-run | --yes)
+  engines import --user --engine xray --file PATH (--dry-run | --yes)
+  engines remove --user --engine xray (--dry-run | --yes)
   profiles import (--stdin | --file PATH) [--dry-run] [--format F] [--group NAME]
   profiles add (--stdin | --file PATH) [--format F] [--group NAME]
   profiles edit ID (--stdin | --file PATH) [--format F] --yes
@@ -38,33 +44,55 @@ tunvexa [options] [command]
   profiles list [--search TEXT] [--group NAME] [--tag TAG] [--favorites]
       [--sort label|protocol|updated]
   profiles show ID | profiles test ID [--probe HTTPS_URL]
+  profiles batch --group NAME --probe HTTPS_URL
   profiles favorite ID | profiles rename ID --name LABEL
-  profiles delete ID --yes
+  profiles delete ID --yes | profiles delete-all --yes --file REDACTED_BACKUP
+  profiles copy-address ID | profiles copy-share ID --yes
   subs add --name NAME --stdin (--direct | --via-proxy)
       [--group NAME] [--format F] [--interval 24h] [--timeout 15s]
       [--allow-private --yes]
   subs list | subs show ID
   subs refresh ID (--direct | --via-proxy) [--dry-run]
   subs watch ID (--direct | --via-proxy)
-  subs remove ID --yes
+  subs remove ID --yes [--keep-profiles]
+  subs enable ID | subs disable ID
   run --profile ID --mode proxy --probe HTTPS_URL
   connect ID --mode proxy [--dry-run] [--probe HTTPS_URL]
-  status [--watch] | disconnect
+  routing show | connect ID --mode tunnel --dry-run
+  connect ID --mode tunnel --daemon --dry-run
+  connect ID --mode tunnel --daemon --plan ID --yes [--auto-reconnect]
+      Requires the approved Linux service and a live SSH management path.
+      Keep SSH active and open a second login during verification.
+  recover --yes                Request installed Linux network recovery
+  daemon run | service status
+  service start|stop|restart|enable|disable --user --yes
+  connect --profile ID --daemon --probe HTTPS_URL [--auto-reconnect]
+  status [--watch] | disconnect | reconnect
   config validate | config backup --file NEW_PATH [--encrypted --yes]
   config restore --file ENCRYPTED_BACKUP --yes   (empty workspace only)
   proxy env --shell bash|zsh|fish|powershell
+  import (--file PATH | --stdin | --clipboard) [--dry-run] [--group NAME]
+  ip [--refresh]
+  migrate --file PATH [--dry-run]
+  settings show | settings set --name KEY --value VALUE
   exec -- COMMAND [ARG...]
 
   --format F                   auto, uri, base64, clash, sing-box or xray
+                               wireguard, openvpn or anyconnect for local profiles
   --portable --data-dir DIR    Private workspace, required for portable mode
   --passphrase-file PATH       Private file for automation, 12-4096 bytes
   --core PATH                  Absolute path to the locked tunvexa-core executable
   --socks-port N --http-port N Default loopback ports 10808 and 10809
+  --daemon                     Use an existing user daemon for connections
+  --mixed-port N               Serve both protocols on one loopback port
+  --listen 127.0.0.1|::1       Loopback address
+  --auth-file PATH             Private file containing username and password on two lines
   --theme midnight|light|native
   --json --non-interactive --ascii --no-color --help
 
 Without a command, a terminal opens the dashboard. Connections run in the
-foreground. Use a user-controlled HTTPS probe without secrets. A dry run or
+foreground unless --daemon is set. A managed start returns Validating.
+Check status for Connected after both probes succeed. Use a user-controlled HTTPS probe without secrets. A dry run or
 profile test without --probe checks the core configuration only. A profile
 test with --probe opens both ports briefly. Subscription DNS checks run
 locally even with --via-proxy. Use --allow-private --yes only for your
@@ -105,9 +133,9 @@ func (o *options) parse(args []string) error {
 			return invalid
 		}
 		switch name {
-		case "check-network", "favorites", "via-proxy", "allow-private", "encrypted", "json", "non-interactive", "no-color", "ascii", "help", "portable", "direct", "stdin", "dry-run", "yes", "watch":
+		case "user", "daemon", "auto-reconnect", "check-network", "favorites", "via-proxy", "allow-private", "encrypted", "json", "non-interactive", "no-color", "ascii", "help", "portable", "direct", "stdin", "dry-run", "yes", "watch", "clipboard", "keep-profiles", "refresh":
 			o.flags[name] = "1"
-		case "theme", "group", "format", "tag", "search", "sort", "interval", "timeout", "name", "data-dir", "passphrase-file", "core", "probe", "profile", "shell", "file", "mode", "socks-port", "http-port":
+		case "plan", "engine", "listen", "mixed-port", "auth-file", "theme", "group", "format", "tag", "search", "sort", "interval", "timeout", "name", "value", "data-dir", "passphrase-file", "core", "probe", "profile", "shell", "file", "mode", "socks-port", "http-port":
 			if len(args) == 0 || args[0] == "" || strings.HasPrefix(args[0], "--") {
 				return invalid
 			}
@@ -119,6 +147,14 @@ func (o *options) parse(args []string) error {
 	}
 	if len(o.child) > 0 && !slices.Equal(o.words, []string{"exec"}) {
 		return invalid
+	}
+	switch {
+	case len(o.words) == 1 && o.words[0] == "backup":
+		o.words = []string{"config", "backup"}
+	case len(o.words) == 1 && o.words[0] == "restore":
+		o.words = []string{"config", "restore"}
+	case len(o.words) > 0 && (o.words[0] == "subscriptions" || o.words[0] == "subscription"):
+		o.words[0] = "subs"
 	}
 	if e := o.validate(); e != nil {
 		return e
@@ -164,6 +200,9 @@ func (o *options) parse(args []string) error {
 		}
 		o.Core = filepath.Join(filepath.Dir(exe), "tunvexa-core")
 	}
+	o.Managed = o.has("daemon")
+	o.TunnelReview = o.Managed && !o.has("portable") && !o.has("core") && !o.has("probe") && !o.has("auth-file") &&
+		!o.has("listen") && !o.has("mixed-port") && !o.has("socks-port") && !o.has("http-port")
 	o.Probe = o.flags["probe"]
 	o.Ports = engine.Ports{SOCKS: 10808, HTTP: 10809}
 	if o.has("http-port") {
@@ -171,6 +210,28 @@ func (o *options) parse(args []string) error {
 	}
 	if o.has("socks-port") {
 		o.Ports.SOCKS, _ = strconv.Atoi(o.flags["socks-port"])
+	}
+	o.Ports.Listen = o.flags["listen"]
+	if o.has("mixed-port") {
+		if o.has("http-port") || o.has("socks-port") {
+			return invalid
+		}
+		o.Ports.Mixed = true
+		o.Ports.HTTP, _ = strconv.Atoi(o.flags["mixed-port"])
+		o.Ports.SOCKS = o.Ports.HTTP
+	}
+	if o.has("auth-file") && !o.has("help") {
+		b, e := storage.ReadPrivate(o.flags["auth-file"], 512)
+		if e != nil {
+			return e
+		}
+		defer clear(b)
+		user, pass, ok := strings.Cut(strings.TrimSuffix(string(b), "\n"), "\n")
+		o.Auth = &profiles.LocalAuth{Username: user, Password: pass}
+		if !ok || !o.Auth.Valid() {
+			return domain.Fail(domain.Invalid, "Use a username and a password of 12 to 255 bytes on separate lines.")
+		}
+		o.Ports.Authenticated = true
 	}
 	return o.Ports.Validate()
 }
@@ -195,9 +256,20 @@ func (o *options) output(value any, err error) int {
 	} else if s, ok := value.(string); ok {
 		fmt.Println(strings.TrimSuffix(s, "\n"))
 	} else if st, ok := value.(engine.State); ok {
-		if st.Phase == "Connected" {
+		if st.Tunnel != "" {
+			fmt.Println("Tunnel Mode", st.Tunnel, st.Phase)
+			if st.Phase == "Verifying" {
+				fmt.Println("Keep SSH active and open a fresh login from the same address.")
+			}
+			if st.Phase == "Failed" {
+				fmt.Println("Check network recovery and the approved policy before retrying.")
+			}
+		} else if st.Phase == "Connected" {
 			fmt.Println("Proxy connected — apps must use proxy")
 			fmt.Println(st.Ports.URLs())
+			if st.Ports.Authenticated {
+				fmt.Println("Local proxy authentication required.")
+			}
 		} else {
 			fmt.Println(st.Phase)
 		}
@@ -253,6 +325,13 @@ func Main(ctx context.Context, args []string) int {
 	if o.has("help") || len(words) == 0 && (!tty || o.has("non-interactive") || o.has("json") || os.Getenv("TERM") == "dumb") {
 		return o.output(usage, nil)
 	}
+	if len(words) == 0 || words[0] == "run" || words[0] == "daemon" || words[0] == "connect" || words[0] == "profiles" && len(words) > 1 && (words[1] == "batch" || words[1] == "test") {
+		release, e := installation.Hold()
+		if e != nil {
+			return o.output(nil, e)
+		}
+		defer release()
+	}
 	if len(words) == 0 {
 		if e := engine.Unprivileged(); e != nil {
 			return o.output(nil, e)
@@ -269,6 +348,18 @@ func Main(ctx context.Context, args []string) int {
 	}
 	cmd := strings.Join(words, " ")
 	switch cmd {
+	case "install", "repair", "uninstall", "engines import", "engines remove":
+		if !o.has("user") || o.has("portable") || o.has("yes") && o.has("dry-run") {
+			return o.output(nil, invalid)
+		}
+		if !o.has("yes") && !o.has("dry-run") {
+			return o.output(nil, domain.Fail(domain.Permission, "Review --dry-run before confirming with --yes."))
+		}
+		op := strings.TrimPrefix(cmd, "engines ")
+		if op != cmd && (o.flags["engine"] != "xray" || (op == "import" && !o.has("file")) || o.has("core")) {
+			return o.output(nil, invalid)
+		}
+		return o.output(installation.User(op, o.Core, o.flags["file"], o.has("dry-run")))
 	case "config backup", "config restore", "config validate":
 		if cmd != "config validate" && !o.has("file") {
 			return o.output(nil, invalid)
@@ -303,7 +394,29 @@ func Main(ctx context.Context, args []string) int {
 			report.Check = &check
 		}
 		return o.output(report, nil)
+	case "recover":
+		if !o.has("yes") {
+			return o.output(nil, domain.Fail(domain.Permission, "Confirm rollback of the service-owned network lease with --yes."))
+		}
+		return o.output(network.RequestRecovery(ctx))
+	case "routing show":
+		return o.output(network.Preview())
+	case "engines list":
+		return o.output(engine.Inventory(ctx, o.Core), nil)
 	case "engines verify":
+		if o.flags["engine"] == "xray" {
+			file := o.flags["file"]
+			if file == "" {
+				file = filepath.Join(filepath.Dir(o.Core), engine.XrayBinary)
+			}
+			return o.output("Verified Xray "+engine.XrayVersion, engine.VerifyXray(file))
+		}
+		if o.flags["engine"] == "wireguard" && o.has("file") {
+			return o.output("Verified wireguard-tools "+engine.WGVersion, engine.VerifyWireGuard(ctx, o.flags["file"]))
+		}
+		if o.has("file") || o.has("engine") && o.flags["engine"] != "sing-box" {
+			return o.output(nil, invalid)
+		}
 		return o.output("Verified sing-box "+engine.Version, engine.Verify(o.Core))
 	case "proxy env":
 		return o.output(shellEnv(o.flags["shell"], o.Ports))
@@ -316,6 +429,39 @@ func Main(ctx context.Context, args []string) int {
 			return o.output(nil, e)
 		}
 		return code
+	case "daemon run":
+		if err := engine.Daemon(ctx, o.Store.Dir, o.Core); err != nil {
+			return o.output(nil, err)
+		}
+		return 0
+	case "service start", "service stop", "service restart", "service enable", "service disable":
+		if !o.has("yes") {
+			return o.output(nil, domain.Fail(domain.Permission, "Confirm the installed user service operation with --yes. Stop and restart interrupt current connections."))
+		}
+		return o.output(installation.Service(ctx, words[1]))
+	case "service status":
+		st, e := engine.Status(o.Store.Dir, false)
+		return o.output(map[string]bool{"running": st.Daemon}, e)
+	case "reconnect":
+		return o.output(engine.Reconnect(o.Store.Dir))
+	case "import":
+		return o.output(o.importMixed(ctx))
+	case "ip":
+		return o.output(o.publicIP(ctx))
+	case "migrate":
+		return o.output(o.migrateFile())
+	case "settings show", "settings set":
+		if e := o.unlock(); e != nil {
+			return o.output(nil, e)
+		}
+		if cmd == "settings show" {
+			list, e := o.Store.List()
+			return o.output(list.Session, e)
+		}
+		if !o.has("name") || !o.has("value") {
+			return o.output(nil, invalid)
+		}
+		return o.output("Setting saved.", o.Store.SetPref(o.flags["name"], o.flags["value"]))
 	case "status", "disconnect":
 		for {
 			state, e := engine.Status(o.Store.Dir, cmd == "disconnect")
@@ -334,8 +480,40 @@ func Main(ctx context.Context, args []string) int {
 		id := o.flags["profile"]
 		if len(words) == 2 && words[0] == "connect" {
 			id = words[1]
-		} else if cmd != "run" || id == "" {
+		} else if id == "" {
 			return o.output(nil, invalid)
+		}
+		if o.flags["mode"] == "tunnel" && o.Managed {
+			if !o.has("dry-run") && (!o.has("yes") || !o.has("plan")) {
+				return o.output(nil, domain.Fail(domain.Permission, "Review the service dry run and confirm with --plan ID --yes."))
+			}
+			if e := o.unlock(); e != nil {
+				return o.output(nil, e)
+			}
+			if o.has("dry-run") {
+				return o.output(o.TunnelPlan(ctx, id))
+			}
+			return o.output(o.StartTunnel(ctx, id, o.flags["plan"], o.has("auto-reconnect")))
+		}
+		if o.flags["mode"] == "tunnel" && o.has("dry-run") {
+			if e := o.unlock(); e != nil {
+				return o.output(nil, e)
+			}
+			out, e := o.Store.Resolve(id)
+			native := e == app.ErrNative
+			if e != nil && !native {
+				return o.output(nil, e)
+			}
+			p, e := network.Preview()
+			if e != nil {
+				return o.output(nil, e)
+			}
+			if native {
+				p.Blockers = append(p.Blockers, "The selected profile requires a native network adapter.")
+			} else if _, e := (profiles.Request{MTU: 1400, Out: out}).Configuration(); e != nil {
+				p.Blockers = append(p.Blockers, "The tunnel adapter requires an IP endpoint and UDP capability.")
+			}
+			return o.output(p, nil)
 		}
 		if o.has("mode") && o.flags["mode"] != "proxy" {
 			return o.output(nil, domain.Fail(domain.Unsupported, "Unsupported configuration. Tunnel Mode requires a validated network service. No changes were made."))
@@ -345,6 +523,9 @@ func Main(ctx context.Context, args []string) int {
 		}
 		if e := o.unlock(); e != nil {
 			return o.output(nil, e)
+		}
+		if o.Managed {
+			return o.output(o.StartManaged(id, o.has("auto-reconnect")))
 		}
 		e := o.Run(ctx, id, o.has("dry-run"), func(st engine.State) {
 			// Report failure once, with its typed error and unsuccessful envelope.
@@ -381,6 +562,16 @@ func (o *options) manage(ctx context.Context) (any, error) {
 	id := ""
 	if len(o.words) == 3 {
 		id = o.words[2]
+	}
+	if act == "batch" && group == "profiles" && id == "" {
+		return o.TestGroup(ctx, o.flags["group"])
+	}
+	if act == "delete-all" && group == "profiles" && id == "" {
+		if !o.has("yes") || !o.has("file") {
+			return nil, domain.Fail(domain.Permission, "Delete all writes a redacted backup first. Pass --yes and --file.")
+		}
+		n, e := o.Store.DeleteProfiles(o.flags["file"])
+		return fmt.Sprintf("%d profiles removed. Redacted backup created.", n), e
 	}
 	if (act == "list" || act == "import" || act == "add") != (id == "") {
 		return nil, invalid
@@ -453,7 +644,7 @@ func (o *options) manage(ctx context.Context) (any, error) {
 			if act == "edit" {
 				return "Saved profile updated. Existing sessions keep their original settings.", o.Store.Replace(id, b, o.flags["format"])
 			}
-			if act == "add" {
+			if act == "add" && o.flags["format"] != "wireguard" && o.flags["format"] != "openvpn" && o.flags["format"] != "anyconnect" {
 				nodes, e := profiles.ParseAs(b, o.flags["format"])
 				if e != nil {
 					return nil, e
@@ -465,9 +656,33 @@ func (o *options) manage(ctx context.Context) (any, error) {
 			return o.Store.ImportAs(b, o.has("dry-run"), o.flags["format"], o.flags["group"])
 		case "favorite", "delete", "rename", "tag", "group":
 			return "Profile updated.", o.Store.Edit(id, act, o.flags["name"])
+		case "copy-address":
+			addr, e := o.Store.Address(id)
+			if e != nil {
+				return nil, e
+			}
+			if e = clipboardWrite(ctx, addr); e != nil {
+				return nil, domain.Fail(domain.Dependency, "Clipboard unavailable. Server address was not copied.")
+			}
+			return "Server address copied.", nil
+		case "copy-share":
+			if !o.has("yes") {
+				return nil, domain.Fail(domain.Permission, "Copying a share link includes credentials. Confirm with --yes.")
+			}
+			return "Share link copied to the clipboard.", o.Store.CopyShare(ctx, id)
 		case "test":
 			if o.has("probe") {
 				result, e := o.Test(ctx, id)
+				status, ms := "Available", 0
+				if e != nil {
+					status = "Unreachable"
+					if domain.Public(e).Code == domain.Timeout {
+						status = "Timeout"
+					}
+				} else {
+					ms = int(result.ProbeMS)
+				}
+				_ = o.Store.RememberTest(id, status, ms)
 				if e != nil {
 					return nil, e
 				}
@@ -510,7 +725,12 @@ func (o *options) manage(ctx context.Context) (any, error) {
 			return o.Store.Subscribe(ctx, o.flags["name"], raw, opts)
 		case "refresh":
 			return o.Store.Refresh(ctx, id, o.has("dry-run"), o.has("via-proxy"))
+		case "enable", "disable":
+			return "Subscription updated.", o.Store.SetSubscription(id, act == "disable")
 		case "remove":
+			if o.has("keep-profiles") {
+				return "Subscription removed. Profiles were kept as local copies.", o.Store.ReleaseSubscription(id)
+			}
 			return "Subscription and associated profiles removed.", o.Store.RemoveSubscription(id)
 		}
 	}

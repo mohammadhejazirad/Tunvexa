@@ -14,7 +14,7 @@ import (
 )
 
 func TestOptions(t *testing.T) {
-	for _, s := range []string{"subs add --direct --via-proxy", "subs add --via-proxy --allow-private --yes", "subs watch id", "subs refresh id --direct --via-proxy", "profiles delete ID --dry-run", "profiles import --mode tunnel", "run --profile a --profile b", "doctor --watch", "status --shell bash", "exec --", "proxy env --http-port 10808", "--portable", "--probe --mode", "status --wat", "unknown", "--dry-run"} {
+	for _, s := range []string{"recover --user --yes", "recover --yes --portable --data-dir /tmp", "recover --yes --core /bin/false", "recover --dry-run", "service start", "service restart --user --core /bin/false", "service enable --user --data-dir /tmp", "service start --user --yes --portable", "service status --yes", "service disable --user --dry-run", "subs add --direct --via-proxy", "subs add --via-proxy --allow-private --yes", "subs watch id", "subs refresh id --direct --via-proxy", "profiles delete ID --dry-run", "profiles import --mode tunnel", "run --profile a --profile b", "doctor --watch", "status --shell bash", "exec --", "proxy env --http-port 10808", "--portable", "--probe --mode", "status --wat", "unknown", "--dry-run"} {
 		var o options
 		if e := o.parse(strings.Fields(s)); e == nil {
 			t.Errorf("accepted %q", s)
@@ -69,7 +69,8 @@ func TestCLI(t *testing.T) {
 	}
 	run(0, "", "version")
 	run(0, "", "doctor")
-	run(8, "", "connect", "example", "--mode", "tunnel", "--dry-run")
+	run(8, "", "connect", "example", "--mode", "tunnel")
+	run(2, "", "connect", "example", "--mode", "tunnel", "--dry-run")
 	run(2, "", "profiles", "import", "--file", "file", "--stdin")
 	run(2, "", "profiles", "delete", "x", "--dry-run", "--yes")
 	run(4, "https://127.0.0.1/private-value", "subs", "add", "--name", "test", "--stdin", "--direct", "--allow-private")
@@ -105,4 +106,19 @@ func TestCLI(t *testing.T) {
 	run(4, "", "profiles", "delete", id)
 	run(0, "", "profiles", "delete", id, "--yes")
 	run(2, "", "profiles", "show", id)
+}
+
+func TestTunnelApprovalFlags(t *testing.T) {
+	for _, args := range []string{
+		"connect abc --mode proxy --yes", "connect abc --mode proxy --plan id",
+		"connect abc --mode tunnel --yes", "connect abc --mode tunnel --daemon --dry-run --yes",
+		"connect abc --mode tunnel --daemon --dry-run --auto-reconnect",
+		"connect abc --mode tunnel --daemon --core /bin/false",
+		"connect abc --mode tunnel --daemon --auth-file cred",
+		"connect abc --mode tunnel --daemon --portable --data-dir /tmp",
+		"connect abc --mode tunnel --daemon --probe https://invalid.test/"} {
+		if new(options).parse(strings.Fields(args)) == nil {
+			t.Errorf("accepted %s", args)
+		}
+	}
 }

@@ -1,14 +1,16 @@
 # Tunvexa
 
-**Connect. Route. Protect.**
+**Connect. Route. Protect.** · [فارسی](README.fa.md)
 
-Tunvexa is an internal Go development build for an unprivileged foreground proxy. The controller and a separate worker run without a desktop, container or system service. The current lab target is **Linux amd64**. There is no public release, supported production build or installer. The intended first public version is v1.0.0.
+Tunvexa is an internal Go development build for an unprivileged foreground or daemon-managed proxy. The controller and a separate worker run without a desktop, container or system service. The current lab target is **Linux amd64**. The user installer is internal. Public release and production support remain blocked. The intended first public version is v1.0.0.
 
 [Compatibility](docs/compatibility.md) · [Test evidence](docs/release-evidence.md) · [Security](docs/security-model.md) · [Size measurements](docs/size-report.md)
 
 ![Disconnected Tunvexa dashboard captured in a fresh terminal workspace](docs/dashboard.png)
 
 [Keyboard guide](docs/ui-design.md) · [Subscription settings](docs/subscriptions.md) · [Operating over SSH](docs/server.md)
+
+Import, migration, the background service, and public-IP checks are documented in [feature parity](docs/v2rayn-feature-parity.md), [import](docs/import-export.md), [v2rayN migration](docs/migration-from-v2rayn.md), [background service](docs/background-service.md), and [IP detection](docs/ip-detection.md). Those commands are part of this development tree. They do not make the build a production release.
 
 ## Build from a trusted checkout
 
@@ -21,7 +23,7 @@ bin="$HOME/.cache/tunvexa-dev/tunvexa"
 "$bin"
 ```
 
-The build verifies its sibling `tunvexa-core`. Keep both files together on a filesystem that supports Unix permissions. An unrecognized binary is rejected. This workspace has no configured project remote. No official download link is available.
+The build verifies its sibling `tunvexa-core`. Keep both files together on a filesystem that supports Unix permissions. An unrecognized binary is rejected. The configured [repository](https://github.com/mohammadhejazirad/Tunvexa) supplies the project identity. No official download link is available.
 
 ## First connection
 
@@ -55,8 +57,14 @@ Keep that process running. From a second terminal under the same account, use th
 
 For a portable workspace add `--portable --data-dir "$workspace"` to every command before the child command delimiter. See [server guidance](docs/server.md) and [the CLI contract](docs/cli.md).
 
+## Managed connections
+
+Start `tunvexa daemon run` under a user service manager. Use `tunvexa --daemon` for the dashboard or `tunvexa connect --daemon --profile "$id" --probe "$probe" --auto-reconnect` in another terminal. Check `status` for the verified state. A managed connection survives closing the dashboard. The service starts idle after a restart. [Installation and removal](docs/installation.md) describes the user unit and internal packages.
+
+Local listeners also accept `--mixed-port`, `--listen ::1` and `--auth-file`. Read the [credential requirements](docs/cli.md) before operating on a shared system. Linux TUN, WireGuard, OpenVPN and OpenConnect adapters run in isolated network tests. The [optional Xray build](docs/engine-management.md) handles a restricted VLESS XHTTP profile. The installed daemon ran [17 tunnel configurations](docs/protocol-matrix.md) in a detached systemd VM, including full VLESS and split VMess over TLS. With an approved service and a live SSH session, launch the dashboard with `--daemon`, select a profile and press **m** to review the network changes. Activation requires a separately provisioned, restricted network service. User packages do not install it. [SSH safety and recovery](docs/network-recovery.md) covers the test boundary.
+
 ## Verification
 
-Run `make check`, `make integration`, `make stress`, `make audit`, `make scan`, `make measure` and `make cross`. The integration job uses Linux, Python 3, OpenSSL, a C compiler for Go race detection, and the locked upstream test server built from source. It contacts only loopback endpoints during the connection tests. Cross builds do not validate native runtime support.
+Run `make check`, `make integration`, `make stress`, `make audit`, `make scan`, `make measure` and `make cross`. The integration job uses Linux, Python 3, OpenSSL, a C compiler for Go race detection, and a [pinned test server built from source](docs/provenance.md#trojan-lab-peer). The stock sing-box 1.14.9 server intermittently failed Trojan HTTPUpgrade. The lab peer uses a corrected stream read. It contacts only loopback endpoints during the connection tests. Cross builds do not validate native runtime support.
 
-The supplied assets are design references. The [terminal golden file](internal/ui/testdata/dashboard.txt) is generated from the actual ASCII renderer. The [test plan](docs/test-plan.md) lists outstanding gates, including Tunnel Mode, native VPN integrations, recovery, installation, signing and long-running tests. See [license review](docs/licenses.md) before considering distribution.
+The supplied assets are design references. The [terminal golden file](internal/ui/testdata/dashboard.txt) is generated from the actual ASCII renderer. The [test plan](docs/test-plan.md) lists outstanding gates, including installed tunnels, native platforms, recovery, signing and long-running tests. See [license review](docs/licenses.md) before considering distribution.

@@ -85,6 +85,12 @@ func openPrivate(root *os.Root, name string, flags int) (*os.File, error) {
 }
 
 func Acquire(path string, session bool) (*Lock, error) {
+	if session {
+		return acquire(path, "session.lock")
+	}
+	return acquire(path, "vault.lock")
+}
+func acquire(path, name string) (*Lock, error) {
 	if path == "" || !filepath.IsAbs(path) {
 		return nil, ErrPrivate
 	}
@@ -120,10 +126,6 @@ func Acquire(path string, session bool) (*Lock, error) {
 	if err != nil || !private(info) {
 		root.Close()
 		return nil, ErrPrivate
-	}
-	name := "vault.lock"
-	if session {
-		name = "session.lock"
 	}
 	f, err := openPrivate(root, name, os.O_CREATE|os.O_RDWR)
 	if err != nil {

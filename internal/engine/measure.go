@@ -84,8 +84,8 @@ func CheckActive(ctx context.Context, dir, raw string) (Measurement, error) {
 	if e != nil {
 		return Measurement{}, e
 	}
-	if state.Phase != "Connected" || state.Ports.Validate() != nil {
-		return Measurement{}, domain.Fail(domain.Connection, "Start a verified proxy session in this workspace first.")
+	if state.Ports.Authenticated || state.Phase != "Connected" || state.Ports.Validate() != nil {
+		return Measurement{}, domain.Fail(domain.Connection, "This operation requires a verified session without local proxy authentication.")
 	}
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()

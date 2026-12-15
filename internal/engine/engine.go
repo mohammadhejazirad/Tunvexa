@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptrace"
@@ -25,30 +26,46 @@ import (
 const Version = "1.14.9"
 
 var (
-	missing     = domain.Fail(domain.Dependency, "Core missing. Build the locked tunvexa-core executable and supply its absolute path with --core.")
-	untrusted   = domain.Fail(domain.Policy, "Core verification failed. Check the digest, owner and file permissions.")
-	unavailable = domain.Fail(domain.Unsupported, "Unsupported configuration. No validated core for this platform.")
-	lost        = domain.Fail(domain.Connection, "Proxy verification failed. Check the profile, TLS certificate and probe endpoint.")
-	stopped     = domain.Fail(domain.Connection, "The proxy engine exited unexpectedly.")
+	portUnavailable = domain.Fail(domain.Connection, "Loopback port unavailable. Choose different ports.")
+	missing         = domain.Fail(domain.Dependency, "Core missing. Build the locked tunvexa-core executable and supply its absolute path with --core.")
+	untrusted       = domain.Fail(domain.Policy, "Core verification failed. Check the digest, owner and file permissions.")
+	unavailable     = domain.Fail(domain.Unsupported, "Unsupported configuration. No validated core for this platform.")
+	lost            = domain.Fail(domain.Connection, "Proxy verification failed. Check the profile, TLS certificate and probe endpoint.")
+	stopped         = domain.Fail(domain.Connection, "The proxy engine exited unexpectedly.")
 )
 
 type Ports struct {
-	SOCKS int `json:"socks"`
-	HTTP  int `json:"http"`
+	Listen        string `json:"listen,omitempty"`
+	Mixed         bool   `json:"mixed,omitempty"`
+	Authenticated bool   `json:"authenticated,omitempty"`
+	SOCKS         int    `json:"socks"`
+	HTTP          int    `json:"http"`
 }
 
 func (p Ports) Validate() error {
-	if p.SOCKS < 1024 || p.HTTP < 1024 || p.HTTP > 65535 || p.SOCKS > 65535 || p.SOCKS == p.HTTP {
-		return domain.Fail(domain.Invalid, "Choose distinct loopback ports between 1024 and 65535.")
+	if p.SOCKS < 1024 || p.HTTP < 1024 || p.HTTP > 65535 || p.SOCKS > 65535 || (p.SOCKS == p.HTTP) != p.Mixed || p.Listen != "" && p.Listen != "127.0.0.1" && p.Listen != "::1" {
+		return domain.Fail(domain.Invalid, "Choose loopback 127.0.0.1 or ::1 and ports from 1024 to 65535. Separate listeners require distinct ports.")
 	}
 	return nil
 }
+func (p Ports) Host() string {
+	if p.Listen == "" {
+		return "127.0.0.1"
+	}
+	return p.Listen
+}
 func (p Ports) URLs() (string, string) {
-	return fmt.Sprintf("socks5h://127.0.0.1:%d", p.SOCKS), fmt.Sprintf("http://127.0.0.1:%d", p.HTTP)
+	host := p.Host()
+	if host == "::1" {
+		host = "[::1]"
+	}
+	return fmt.Sprintf("socks5h://%s:%d", host, p.SOCKS), fmt.Sprintf("http://%s:%d", host, p.HTTP)
 }
 
 type Spec struct {
+	Auth                 *profiles.LocalAuth
 	Dir, Core, ID, Probe string
+	Binding              string
 	Out                  profiles.Outbound
 	Ports                Ports
 	roots                *x509.CertPool
@@ -59,6 +76,10 @@ type Traffic struct {
 	Sample   time.Time `json:"sampled_at"`
 }
 type State struct {
+	Tunnel      string       `json:"tunnel_interface,omitempty"`
+	Xray        bool         `json:"xray,omitempty"`
+	Daemon      bool         `json:"daemon,omitempty"`
+	FailureCode int          `json:"failure_code,omitempty"`
 	Timings     *Measurement `json:"timings,omitempty"`
 	ConnectedAt time.Time    `json:"connected_at,omitzero"`
 	Traffic     *Traffic     `json:"traffic,omitempty"`
@@ -83,7 +104,13 @@ func (s Spec) config() ([]byte, error) {
 	if err := s.Out.Validate(); err != nil {
 		return nil, err
 	}
-	return json.Marshal(profiles.Request{SOCKS: uint16(s.Ports.SOCKS), HTTP: uint16(s.Ports.HTTP), Out: s.Out})
+	if s.Ports.Authenticated != (s.Auth != nil) || !s.Auth.Valid() {
+		return nil, domain.Fail(domain.Invalid, "Invalid local proxy credentials.")
+	}
+	if s.xray() {
+		return s.xrayConfig()
+	}
+	return json.Marshal(profiles.Request{Auth: s.Auth, Mixed: s.Ports.Mixed, Listen: s.Ports.Listen, SOCKS: uint16(s.Ports.SOCKS), HTTP: uint16(s.Ports.HTTP), Out: s.Out})
 }
 func (s Spec) Check(ctx context.Context) error {
 	cfg, err := s.config()
@@ -91,17 +118,17 @@ func (s Spec) Check(ctx context.Context) error {
 		return err
 	}
 	defer clear(cfg)
-	f, err := openCore(s.Core)
+	f, err := s.openWorker()
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	return check(ctx, f, cfg)
+	return s.check(ctx, f, cfg)
 }
-func check(ctx context.Context, f *os.File, cfg []byte) error {
+func (s Spec) check(ctx context.Context, f *os.File, cfg []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	cmd := command(ctx, f, "check")
+	cmd := s.worker(ctx, f, "check")
 	cmd.Stdin = bytes.NewReader(cfg)
 	if e := cmd.Run(); e != nil {
 		if ctx.Err() != nil {
@@ -118,6 +145,9 @@ func (s Spec) measure(ctx context.Context, timings *Measurement) error {
 	socks, httpURL := s.Ports.URLs()
 	for _, proxy := range []string{socks, httpURL} {
 		u, _ := url.Parse(proxy)
+		if s.Auth != nil {
+			u.User = url.UserPassword(s.Auth.Username, s.Auth.Password)
+		}
 		tr := &http.Transport{Proxy: http.ProxyURL(u), DisableKeepAlives: true, DisableCompression: true, MaxResponseHeaderBytes: 32768, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: s.roots}}
 		req, e := http.NewRequestWithContext(ctx, "HEAD", s.Probe, nil)
 		if e != nil {
@@ -151,9 +181,9 @@ func (s Spec) measure(ctx context.Context, timings *Measurement) error {
 }
 func (s Spec) collision() error {
 	for _, port := range []int{s.Ports.SOCKS, s.Ports.HTTP} {
-		l, e := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
+		l, e := net.ListenTCP("tcp", &net.TCPAddr{IP: net.ParseIP(s.Ports.Host()), Port: port})
 		if e != nil {
-			return domain.Fail(domain.Connection, "Loopback port unavailable. Choose different ports.")
+			return portUnavailable
 		}
 		l.Close()
 	}
@@ -171,21 +201,54 @@ func (s Spec) Run(parent context.Context, emit func(State)) (err error) {
 		return e
 	}
 	defer l.Close()
-	state := State{Phase: "Validating", ID: s.ID, Ports: s.Ports}
+	guard, e := s.beginRestore()
+	if e != nil {
+		return e
+	}
+	state := State{Phase: "Validating", Xray: s.xray(), ID: s.ID, Ports: s.Ports}
 	var current atomic.Value
 	var traffic atomic.Pointer[Traffic]
 	current.Store(state)
 	parent, finish := context.WithCancel(parent)
 	defer finish()
-	closeControl, e := serve(s.Dir, &current, &traffic, finish)
+	closeControl, e := serve(s.Dir, &current, &traffic, func() error {
+		finish()
+		return guard.stop()
+	})
 	if e != nil {
 		return e
 	}
 	defer closeControl()
+	var saveErr error
+	err = s.session(parent, &traffic, nil, func(st State) {
+		if st.Phase == "Connected" && parent.Err() == nil {
+			if saveErr = guard.verified(); saveErr != nil {
+				finish()
+				return
+			}
+		}
+		current.Store(st)
+		emit(st)
+	})
+	if parent.Err() != nil && s.Binding != "" {
+		if e := guard.stop(); e != nil {
+			return e
+		}
+	}
+	if saveErr != nil {
+		return saveErr
+	}
+	return err
+}
+
+// session owns one worker attempt. Its caller owns the workspace lock and IPC
+// endpoint, which must remain live during a supervised restart.
+func (s Spec) session(parent context.Context, traffic *atomic.Pointer[Traffic], reserved *net.TCPListener, emit func(State)) (err error) {
+	state := State{Phase: "Validating", Xray: s.xray(), ID: s.ID, Ports: s.Ports}
+	traffic.Store(nil)
 	change := func(phase string) {
 		state.Phase = phase
 		state.Traffic = traffic.Load()
-		current.Store(state)
 		emit(state)
 	}
 	change("Validating")
@@ -201,27 +264,35 @@ func (s Spec) Run(parent context.Context, emit func(State)) (err error) {
 		return e
 	}
 	defer clear(cfg)
-	f, e := openCore(s.Core)
+	f, e := s.openWorker()
 	if e != nil {
 		return e
 	}
 	defer f.Close()
-	if e = check(parent, f, cfg); e != nil {
+	if e = s.check(parent, f, cfg); e != nil {
 		return e
 	}
 	change("Preparing")
-	if e = s.collision(); e != nil {
-		return e
+	if reserved == nil {
+		if e = s.collision(); e != nil {
+			return e
+		}
 	}
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	cmd := command(ctx, f, "run")
+	cmd := s.worker(ctx, f, "run")
 	cmd.Stdin = bytes.NewReader(cfg)
-	stream, e := cmd.StdoutPipe()
-	if e != nil {
-		return stopped
+	var stream io.ReadCloser
+	if !s.xray() {
+		stream, e = cmd.StdoutPipe()
+		if e != nil {
+			return stopped
+		}
 	}
 	change("Connecting")
+	if reserved != nil && reserved.Close() != nil {
+		return portUnavailable
+	}
 	if e = cmd.Start(); e != nil {
 		return domain.Fail(domain.Connection, "Cannot start the verified proxy engine.")
 	}
@@ -230,6 +301,12 @@ func (s Spec) Run(parent context.Context, emit func(State)) (err error) {
 	go func() {
 		defer close(done)
 		defer cancel()
+		if stream == nil {
+			// Xray emits no counter frames. Verification must still pass both listeners.
+			close(ready)
+			_ = cmd.Wait()
+			return
+		}
 		var frame [2]int64
 		for binary.Read(stream, binary.BigEndian, &frame) == nil {
 			sample := &Traffic{frame[0], frame[1], time.Now().UTC()}

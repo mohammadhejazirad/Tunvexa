@@ -65,6 +65,7 @@ type TLS struct {
 	ALPN    []string `json:"alpn,omitempty"`
 }
 type Transport struct {
+	Mode    string            `json:"mode,omitempty"`
 	Host    string            `json:"host,omitempty"`
 	Type    string            `json:"type"`
 	Path    string            `json:"path,omitempty"`
@@ -140,10 +141,17 @@ func (o Outbound) Validate() error {
 		if !domain.Text(t.Path+t.Service) || len(t.Path+t.Service) > 4096 {
 			return invalid
 		}
-		if t.Host != "" && (t.Type != "httpupgrade" || !Host(t.Host)) {
+		if t.Mode != "" && t.Type != "xhttp" || t.Host != "" && (t.Type != "httpupgrade" && t.Type != "xhttp" || !Host(t.Host)) {
 			return unsupported
 		}
 		switch t.Type {
+		case "xhttp":
+			if o.Type != "vless" || o.TLS == nil || o.TLS.SNI == "" || t.Mode != "packet-up" || t.Host == "" || t.Service != "" || len(t.Headers) != 0 || !strings.HasPrefix(t.Path, "/") || strings.ContainsAny(t.Path, "?# ") {
+				return unsupported
+			}
+			if alpn := o.TLS.ALPN; len(alpn) > 0 && (len(alpn) != 1 || alpn[0] != "h2") {
+				return unsupported
+			}
 		case "ws", "httpupgrade":
 			if t.Type == "httpupgrade" && len(t.Headers) > 0 {
 				return unsupported
@@ -338,7 +346,7 @@ func uri(s string) (Node, error) {
 		switch k {
 		case "allowInsecure", "insecure", "skip-cert-verify":
 			return n, unsafe
-		case "flow", "fp", "pbk", "sid", "sni", "security", "alpn", "type", "path", "host", "serviceName", "encryption":
+		case "mode", "flow", "fp", "pbk", "sid", "sni", "security", "alpn", "type", "path", "host", "serviceName", "encryption":
 		default:
 			return n, unsupported
 		}
@@ -420,6 +428,12 @@ func uri(s string) (Node, error) {
 		return n, unsupported
 	}
 	o.Transport, e = transport(q.Get("type"), q.Get("path"), q.Get("host"), q.Get("serviceName"))
+	if q.Has("mode") {
+		if e != nil || o.Transport == nil || o.Transport.Type != "xhttp" {
+			return n, unsupported
+		}
+		o.Transport.Mode = q.Get("mode")
+	}
 	return Node{Label: u.Fragment, Out: o}, e
 }
 func transport(kind, path, host, service string) (*Transport, error) {
@@ -430,7 +444,7 @@ func transport(kind, path, host, service string) (*Transport, error) {
 		return nil, nil
 	}
 	t := &Transport{Type: kind, Path: path, Service: service}
-	if kind == "httpupgrade" {
+	if kind == "httpupgrade" || kind == "xhttp" {
 		t.Host = host
 	} else if host != "" {
 		t.Headers = map[string]string{"Host": host}
@@ -443,11 +457,30 @@ func vmess(data string) (Node, error) {
 	if err != nil {
 		return Node{}, err
 	}
+	defer clear(b)
 	var v struct {
-		V, Ps, Add, ID, Net, Type, Host, Path, TLS, SNI, Scy, Alpn string
-		Port, Aid                                                  json.Number
+		Ps, Add, ID, Net, Type, Host, Path, TLS, SNI, Scy, Alpn string
+		Insecure, FP, VCN, PCS                                  string
+		V, Port, Aid                                            json.Number
 	}
-	if strictJSON(b, &v) != nil || v.V != "2" || v.Aid != "" && v.Aid != "0" || v.Type != "" && v.Type != "none" {
+	if strictJSON(b, &v) != nil || v.V != "2" || v.Aid != "" && v.Aid != "0" {
+		return Node{}, unsupported
+	}
+	if v.Insecure != "" && v.Insecure != "0" {
+		return Node{}, unsafe
+	}
+	if v.FP != "" || v.VCN != "" || v.PCS != "" {
+		return Node{}, unsupported
+	}
+	// VMess v2 encodes the gRPC service in path. Authority and
+	// multi-stream mode cannot be represented by this adapter.
+	service := ""
+	if v.Net == "grpc" {
+		if v.Host != "" || v.Type != "" && v.Type != "none" && v.Type != "gun" {
+			return Node{}, unsupported
+		}
+		service, v.Path = v.Path, ""
+	} else if v.Type != "" && v.Type != "none" {
 		return Node{}, unsupported
 	}
 	p, e := strconv.ParseUint(v.Port.String(), 10, 16)
@@ -466,6 +499,6 @@ func vmess(data string) (Node, error) {
 	} else if v.TLS != "" && v.TLS != "none" || v.SNI+v.Alpn != "" {
 		return Node{}, unsupported
 	}
-	o.Transport, e = transport(v.Net, v.Path, v.Host, "")
+	o.Transport, e = transport(v.Net, v.Path, v.Host, service)
 	return Node{Label: v.Ps, Out: o}, e
 }

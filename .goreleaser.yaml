@@ -1,0 +1,25 @@
+version: 2
+project_name: tunvexa
+builds:
+  - id: controller
+    main: ./cmd/tunvexa
+    binary: tunvexa
+    env: [CGO_ENABLED=0, GOTOOLCHAIN=go1.27.5]
+    goos: [linux, windows, darwin]
+    goarch: [amd64, arm64]
+    flags: [-trimpath, -mod=readonly, -buildvcs=false]
+    ldflags: [-s -w]
+  - id: worker
+    dir: tools/core
+    main: .
+    binary: tunvexa-core
+    env: [CGO_ENABLED=0, GOTOOLCHAIN=go1.27.5]
+    goos: [linux, windows, darwin]
+    goarch: [amd64, arm64]
+    tags: [with_quic, with_utls]
+    flags: [-trimpath, -mod=readonly, -buildvcs=false]
+    ldflags: [-s -w -X github.com/sagernet/sing-box/constant.Version=1.14.9]
+archives:
+  - formats: [binary]
+release:
+  disable: true

@@ -27,16 +27,18 @@ import (
 	"github.com/sagernet/sing-box/protocol/anytls"
 	"github.com/sagernet/sing-box/protocol/http"
 	"github.com/sagernet/sing-box/protocol/hysteria2"
+	"github.com/sagernet/sing-box/protocol/mixed"
 	"github.com/sagernet/sing-box/protocol/shadowsocks"
 	"github.com/sagernet/sing-box/protocol/socks"
-	"github.com/sagernet/sing-box/protocol/trojan"
 	"github.com/sagernet/sing-box/protocol/tuic"
+	tunin "github.com/sagernet/sing-box/protocol/tun"
 	"github.com/sagernet/sing-box/protocol/vless"
 	"github.com/sagernet/sing-box/protocol/vmess"
 	tun "github.com/sagernet/sing-tun"
 	"github.com/sagernet/sing/common/bufio"
 	sj "github.com/sagernet/sing/common/json"
 	"github.com/sagernet/sing/common/network"
+	services "github.com/sagernet/sing/service"
 	"tunvexa/internal/profiles"
 )
 
@@ -49,7 +51,7 @@ func (t *totals) RoutedPacketConnection(_ context.Context, c network.PacketConn,
 	return bufio.NewInt64CounterPacketConn(c, []*atomic.Int64{&t.upload}, nil, []*atomic.Int64{&t.download}, nil)
 }
 
-// This process registers no TUN or layer-three flows.
+// Byte counters cover routed connections and packet connections only.
 func (*totals) RoutedFlow(context.Context, adapter.InboundContext, adapter.Rule, adapter.Outbound) tun.FlowTracker {
 	return nil
 }
@@ -57,10 +59,12 @@ func (*totals) RoutedFlow(context.Context, adapter.InboundContext, adapter.Rule,
 func registry(ctx context.Context) context.Context {
 	in, out := inbound.NewRegistry(), outbound.NewRegistry()
 	http.RegisterInbound(in)
+	mixed.RegisterInbound(in)
+	tunin.RegisterInbound(in)
 	socks.RegisterInbound(in)
 	for _, register := range []func(*outbound.Registry){
 		socks.RegisterOutbound, http.RegisterOutbound, shadowsocks.RegisterOutbound, vmess.RegisterOutbound,
-		vless.RegisterOutbound, trojan.RegisterOutbound, anytls.RegisterOutbound, hysteria2.RegisterOutbound, tuic.RegisterOutbound,
+		vless.RegisterOutbound, registerTrojan, anytls.RegisterOutbound, hysteria2.RegisterOutbound, tuic.RegisterOutbound,
 	} {
 		register(out)
 	}
@@ -81,6 +85,9 @@ func run() int {
 	defer clear(data)
 	if e != nil || len(data) > 65536 || json.Unmarshal(data, &request) != nil {
 		return 2
+	}
+	if request.MTU != 0 {
+		ctx = services.ContextWith[adapter.PlatformInterface](ctx, descriptorPlatform{})
 	}
 	cfg, e := request.Configuration()
 	if e != nil {

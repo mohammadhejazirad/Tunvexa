@@ -59,18 +59,21 @@ func Text(s string) bool {
 }
 
 type Profile struct {
-	Groups    []string  `json:"groups,omitempty"`
-	Tags      []string  `json:"tags,omitempty"`
-	ID        string    `json:"id"`
-	Source    string    `json:"source_id,omitempty"`
-	Label     string    `json:"label"`
-	Protocol  string    `json:"protocol"`
-	Transport string    `json:"transport"`
-	TLS       bool      `json:"tls"`
-	Favorite  bool      `json:"favorite"`
-	Stale     bool      `json:"stale"`
-	Created   time.Time `json:"created"`
-	Updated   time.Time `json:"updated"`
+	Groups     []string  `json:"groups,omitempty"`
+	Tags       []string  `json:"tags,omitempty"`
+	ID         string    `json:"id"`
+	Source     string    `json:"source_id,omitempty"`
+	Label      string    `json:"label"`
+	Protocol   string    `json:"protocol"`
+	Transport  string    `json:"transport"`
+	TLS        bool      `json:"tls"`
+	Favorite   bool      `json:"favorite"`
+	Stale      bool      `json:"stale"`
+	LatencyMS  int       `json:"latency_ms,omitempty"`
+	TestStatus string    `json:"test_status,omitempty"`
+	Tested     time.Time `json:"tested_at,omitzero"`
+	Created    time.Time `json:"created"`
+	Updated    time.Time `json:"updated"`
 }
 type Quota struct {
 	Upload   *uint64 `json:"upload,omitempty"`
@@ -87,6 +90,10 @@ type Subscription struct {
 	Quota           Quota     `json:"quota"`
 	ViaProxy        bool      `json:"via_proxy"`
 	Private         bool      `json:"private_source"`
+	Disabled        bool      `json:"disabled,omitempty"`
+	ProfileCount    int       `json:"profile_count,omitempty"`
+	WorkingCount    int       `json:"working_profiles,omitempty"`
+	FailedCount     int       `json:"failed_profiles,omitempty"`
 	IntervalSeconds int64     `json:"interval_seconds"`
 	TimeoutSeconds  int64     `json:"timeout_seconds"`
 	NextCheck       time.Time `json:"next_check,omitzero"`

@@ -5,13 +5,17 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"slices"
 	"time"
 
+	"tunvexa/internal/anyconnect"
 	"tunvexa/internal/domain"
+	"tunvexa/internal/engine"
 	"tunvexa/internal/profiles"
 	"tunvexa/internal/storage"
+	"tunvexa/internal/wireguard"
 )
 
 type Store struct {
@@ -19,6 +23,9 @@ type Store struct {
 	Pass []byte
 }
 type record struct {
+	OC       *anyconnect.Profile `json:",omitempty"`
+	OVPN     []byte              `json:",omitempty"`
+	WG       *wireguard.Config   `json:",omitempty"`
 	Meta     domain.Profile
 	Out      profiles.Outbound
 	Override string
@@ -27,15 +34,40 @@ type source struct {
 	Meta                           domain.Subscription
 	URL, ETag, Modified, PrivateIP string
 }
+type workspace struct {
+	AutoConnect bool    `json:"auto_connect,omitempty"`
+	RestoreLast bool    `json:"restore_last,omitempty"`
+	Theme       string  `json:"theme,omitempty"`
+	Columns     string  `json:"columns,omitempty"`
+	Cache       *egress `json:"egress_check,omitempty"`
+}
 type snapshot struct {
-	Schema  int
-	Key     []byte
-	Records []record
-	Sources []source
+	Schema    int
+	Key       []byte
+	Records   []record
+	Sources   []source
+	Workspace workspace `json:"workspace,omitempty"`
+}
+type Endpoint struct {
+	ID     string `json:"id"`
+	Server string `json:"server,omitempty"`
+	Port   uint16 `json:"port,omitempty"`
+}
+type SessionInfo struct {
+	ActiveID    string `json:"active_profile,omitempty"`
+	LastOK      string `json:"last_success,omitempty"`
+	AutoConnect bool   `json:"auto_connect"`
+	RestoreLast bool   `json:"restore_last"`
+	Theme       string `json:"theme,omitempty"`
+	Columns     string `json:"columns,omitempty"`
+	Intent      string `json:"connection_intent"`
 }
 type List struct {
+	cached        *egress
 	Profiles      []domain.Profile      `json:"profiles"`
 	Subscriptions []domain.Subscription `json:"subscriptions"`
+	Endpoints     []Endpoint            `json:"endpoints,omitempty"`
+	Session       SessionInfo           `json:"session"`
 }
 type Diff struct {
 	SourceID   string    `json:"source_id,omitempty"`
@@ -66,27 +98,90 @@ func (s Store) transaction(save bool, action func(*snapshot) error) error {
 	})
 }
 func (s Store) List() (list List, err error) {
-	list = List{[]domain.Profile{}, []domain.Subscription{}}
+	list = List{Profiles: []domain.Profile{}, Subscriptions: []domain.Subscription{}}
 	err = s.transaction(false, func(state *snapshot) error {
+		intent, err := storage.ReadIntent(s.Dir)
+		if err != nil {
+			return err
+		}
+		list.Session.Intent = "stop"
+		counts := map[string][3]int{}
 		for _, r := range state.Records {
+			if intent.Binding != "" && r.binding(state.Key) == intent.Binding && state.usable(r.Meta) == nil {
+				list.Session.LastOK = r.Meta.ID
+				if intent.Allow {
+					list.Session.Intent = "allow"
+				}
+			}
 			list.Profiles = append(list.Profiles, r.Meta)
+			list.Endpoints = append(list.Endpoints, endpointOf(r))
+			if r.Meta.Source == "" {
+				continue
+			}
+			c := counts[r.Meta.Source]
+			c[0]++
+			switch {
+			case r.Meta.Stale || failedStatus(r.Meta.TestStatus):
+				c[2]++
+			case r.Meta.TestStatus == "Available" || r.Meta.TestStatus == "Connected":
+				c[1]++
+			}
+			counts[r.Meta.Source] = c
 		}
 		for _, r := range state.Sources {
 			r.defaults()
+			c := counts[r.Meta.ID]
+			r.Meta.ProfileCount, r.Meta.WorkingCount, r.Meta.FailedCount = c[0], c[1], c[2]
 			list.Subscriptions = append(list.Subscriptions, r.Meta)
+		}
+		list.cached = state.Workspace.Cache
+		list.Session = SessionInfo{
+			LastOK: list.Session.LastOK, Intent: list.Session.Intent,
+			AutoConnect: state.Workspace.AutoConnect, RestoreLast: state.Workspace.RestoreLast,
+			Theme: state.Workspace.Theme, Columns: state.Workspace.Columns,
 		}
 		return nil
 	})
+	if err == nil {
+		if current, e := engine.Status(s.Dir, false); e == nil && current.Phase == "Connected" {
+			list.Session.ActiveID = current.ID
+		}
+	}
 	return
 }
+
+func failedStatus(s string) bool {
+	switch s {
+	case "Unreachable", "Timeout", "Authentication Failed", "DNS Failed", "TLS Error":
+		return true
+	default:
+		return false
+	}
+}
 func (s Store) Resolve(id string) (out profiles.Outbound, err error) {
+	out, _, err = s.resolveBound(id)
+	return
+}
+
+func (r record) binding(key []byte) string {
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte("restore-v1\x00" + r.Meta.ID + "\x00"))
+	_ = json.NewEncoder(mac).Encode(r.Out)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func (s Store) resolveBound(id string) (out profiles.Outbound, binding string, err error) {
 	err = s.transaction(false, func(state *snapshot) error {
 		for _, r := range state.Records {
 			if r.Meta.ID == id {
 				if err := state.usable(r.Meta); err != nil {
 					return err
 				}
+				if r.OC != nil || r.WG != nil || len(r.OVPN) > 0 {
+					return ErrNative
+				}
 				out = r.Out
+				binding = r.binding(state.Key)
 				return out.Validate()
 			}
 		}
@@ -148,6 +243,9 @@ func (s Store) Import(data []byte, dry bool) (d Diff, err error) {
 func (s Store) ImportAs(data []byte, dry bool, format, group string) (d Diff, err error) {
 	if group != "" && !domain.Name(group) {
 		return d, domain.Fail(domain.Invalid, "Invalid group name.")
+	}
+	if native(format) {
+		return s.importNative(data, dry, group, format)
 	}
 	nodes, e := profiles.ParseAs(data, format)
 	if e != nil {

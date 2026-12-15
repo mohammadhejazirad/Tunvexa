@@ -1,0 +1,74 @@
+{
+  "bomFormat": "CycloneDX",
+  "specVersion": "1.5",
+  "version": 1,
+  "components": [
+    {
+      "type": "library",
+      "name": "Go standard library",
+      "version": "go1.27.5",
+      "bom-ref": "go1.27.5"
+    },
+    {
+      "type": "library",
+      "name": "go.yaml.in/yaml/v3",
+      "version": "v3.0.6",
+      "bom-ref": "pkg:golang/go.yaml.in/yaml/v3@v3.0.6",
+      "purl": "pkg:golang/go.yaml.in/yaml/v3@v3.0.6",
+      "properties": [
+        {
+          "name": "go:module:sum",
+          "value": "h1:zcDfvjXEqTQmpjniUBLc91xYJMB2c4QOFxEF/LCEckM="
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "golang.org/x/crypto",
+      "version": "v0.61.0",
+      "bom-ref": "pkg:golang/golang.org/x/crypto@v0.61.0",
+      "purl": "pkg:golang/golang.org/x/crypto@v0.61.0",
+      "properties": [
+        {
+          "name": "go:module:sum",
+          "value": "h1:+NM0C+V6ik1W6g+IfnOCluS/oMe9xRcsUPWL5QRmLqU="
+        }
+      ]
+    },
+    {
+      "type": "library",
+      "name": "golang.org/x/sys",
+      "version": "v0.51.0",
+      "bom-ref": "pkg:golang/golang.org/x/sys@v0.51.0",
+      "purl": "pkg:golang/golang.org/x/sys@v0.51.0",
+      "properties": [
+        {
+          "name": "go:module:sum",
+          "value": "h1:GiQbI5SIsPK6ijvHbEJTccHfVpu1NeUOzk2I0ojkU/s="
+        }
+      ]
+    },
+    {
+      "type": "application",
+      "name": "tunvexa-helper",
+      "bom-ref": "tunvexa-helper",
+      "hashes": [
+        {
+          "alg": "SHA-256",
+          "content": "b75a2d410570c523492070e99ccd03b28a5efbd39e27b0e0dfcb7ad9c0f098b6"
+        }
+      ]
+    }
+  ],
+  "dependencies": [
+    {
+      "ref": "tunvexa-helper",
+      "dependsOn": [
+        "go1.27.5",
+        "pkg:golang/go.yaml.in/yaml/v3@v3.0.6",
+        "pkg:golang/golang.org/x/crypto@v0.61.0",
+        "pkg:golang/golang.org/x/sys@v0.51.0"
+      ]
+    }
+  ]
+}

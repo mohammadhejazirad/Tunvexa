@@ -32,14 +32,16 @@ tunvexa subs watch "$source_id" --direct --json --passphrase-file "$passfile"
 | base64 | Standard or URL-safe Base64 lists of URIs, with or without padding |
 | clash | Block-style YAML with proxies and optional manual select groups of unique, known member names |
 | sing-box | A restricted outbounds object using typed fields, without inbound listeners, executable options, routing or DNS rules |
-| xray | A single target per outbound for HTTP, SOCKS, VLESS, VMess, Trojan and Shadowsocks, with selected TLS and stream fields. See the [schema cases](../internal/profiles/xray_test.go). Execution uses the primary worker. |
+| xray | A single target per outbound for HTTP, SOCKS, VLESS, VMess, Trojan and Shadowsocks, with selected TLS and stream fields. See the [schema cases](../internal/profiles/xray_test.go). VLESS packet-up XHTTP selects the optional Xray adapter. Other accepted profiles use the primary worker. |
 
 VLESS TLS and REALITY profiles can use xtls-rprx-vision on TCP. The current REALITY subset requires explicit SNI, the tested chrome fingerprint, a 32-byte unpadded URL-safe public key and 1–8 bytes of hex short ID. Unknown options, advanced routes and TLS verification overrides are rejected. Xray-specific protocols or settings outside the reviewed adapter require a separate engine.
 
-Auto-detected YAML starts with `proxies:`. The block-style subset has a 1 MB limit and rejects aliases, flow syntax, nested groups, direct members, automatic failover, providers and scripts. Groups are exposed for manual filtering and connection. JSON uses depth and token limits and rejects duplicate keys. Independent native Xray and Mihomo execution, OpenVPN and WireGuard file import, native profile preservation, clipboard integration and advanced providers are outstanding.
+Auto-detected YAML starts with `proxies:`. The block-style subset has a 1 MB limit and rejects aliases, flow syntax, nested groups, direct members, automatic failover, providers and scripts. Groups are exposed for manual filtering and connection. JSON uses depth and token limits and rejects duplicate keys. Native WireGuard, OpenVPN and AnyConnect imports use separate [local formats](cli.md#local-wireguard-files). Mihomo execution, arbitrary native configuration preservation, clipboard integration and advanced providers remain outstanding.
 
 ## Consistency
 
 Each successful refresh reconciles normalized outbound fields using HMAC-SHA256 with a private per-vault key. IDs are random. Credential changes create new records. A successful response retains manual renames, tags and favorites on unchanged identities. Missing records become stale, preserving an existing foreground session. A stale record cannot start another connection. Conditional requests use ETag and Last-Modified. A valid 304 updates the check time and any newly supplied quota fields while retaining entries and other metadata. Invalid data aborts replacement. A preview performs the fetch without committing changes.
 
 Quota values are bytes. A positive Unix expiry timestamp in the past blocks new sessions from that source. An absent value or zero gives no expiration deadline. Existing connections are left alone. Local copies and exported profiles are independent of later subscription changes. Do not copy credentials beyond the provider's authorization.
+
+VMess v2 accepts the version as the number 2 or the string "2". For gRPC, the JSON path holds the service name. The importer accepts the single-stream form and rejects nonempty authority, multi-stream mode, certificate overrides and insecure verification. Use an explicit, reviewed TLS server name. See the [format review](provenance.md#vmess-v2-format-review).

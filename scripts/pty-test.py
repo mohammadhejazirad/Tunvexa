@@ -11,6 +11,8 @@ import termios
 import time
 
 def run(binary, data, rows, cols):
+    home = data + "-home"
+    os.mkdir(home, 0o700)
     master, slave = pty.openpty()
     def resize(y, x):
         fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", y, x, 0, 0))
@@ -18,7 +20,7 @@ def run(binary, data, rows, cols):
     before = termios.tcgetattr(slave)
     child = subprocess.Popen([binary, "--ascii", "--no-color", "--portable", "--data-dir", data],
                              stdin=slave, stdout=slave, stderr=slave,
-                             env=dict(os.environ, TERM="xterm-256color"), start_new_session=True)
+                             env=dict(os.environ, HOME=home, TERM="xterm-256color"), start_new_session=True)
     def expect(pattern, key):
         captured = b""
         until = time.monotonic() + 6
@@ -39,11 +41,16 @@ def run(binary, data, rows, cols):
         time.sleep(0.15)
         os.write(master, b"d")
         expect(b"Doctor and portable setup", b"\x03")
+        expect(b"TUNVEXA", b"d")
+        expect(b"Doctor and portable setup", b"i")
+        expect(b"Install user proxy files", b"y")
         expect(b"TUNVEXA", b"q")
+        installed = os.path.join(home, ".local/lib/tunvexa/tunvexa")
+        subprocess.run([installed, "engines", "verify"], check=True, env=dict(HOME=home))
         assert child.wait(timeout=5) == 0
         assert before == termios.tcgetattr(slave), "termios leaked"
         assert os.path.isfile(os.path.join(data,"vault.lock")), "setup failed"
-        print(f"PASS {cols}x{rows} setup, resize, Ctrl+C and terminal restore")
+        print(f"PASS {cols}x{rows} setup, resize, Ctrl+C, confirmed installation and terminal restore")
     finally:
         if child.poll() is None:
             child.kill()

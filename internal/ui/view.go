@@ -77,7 +77,10 @@ func (m *model) menu(w, h int) []string {
 		if i == m.page {
 			name = m.paint(fit(">"+name[1:], w-4), mint, "#163F42", true)
 		}
-		rows = append(rows, name, "")
+		rows = append(rows, name)
+		if len(pages) <= 8 {
+			rows = append(rows, "")
+		}
 	}
 
 	for len(rows) < h-5 {
@@ -94,10 +97,25 @@ func (m *model) menu(w, h int) []string {
 func (m *model) content(w, h int) []string {
 	var rows []string
 	title := strings.ToUpper(pages[m.page])
+	if m.field == exitPrompt {
+		rows := []string{"Enter  Exit interface and keep the background connection", "2  Disconnect and exit", "Esc  Cancel"}
+		if m.session {
+			rows = []string{"Foreground session stops when this screen closes.", "Install the background service to stay connected.", "Enter  Disconnect and exit", "Esc  Cancel"}
+		}
+		return m.panel("EXIT", rows, w, h)
+	}
 	if m.field != "" {
 		view := m.input.View()
 		if m.mono || m.theme == "native" {
 			view = ansi.Strip(view)
+		}
+		if m.field == commands {
+			choices := m.palette()
+			rows := []string{"Type to filter. Enter opens the first match.", view}
+			if len(choices) > 0 {
+				choices[0] = "> " + choices[0]
+			}
+			return m.panel("COMMANDS", append(rows, choices...), w, h)
 		}
 		summary := ""
 		if m.field == removeProfile {
@@ -131,19 +149,57 @@ func (m *model) content(w, h int) []string {
 		} else if phase != "Disconnected" {
 			color = warning
 		}
-		rows = []string{m.paint(strings.ToUpper(phase), color, surface, true) + "   /   PROXY MODE"}
+		mode := "PROXY MODE"
+		if m.state.Tunnel != "" {
+			mode = "TUNNEL MODE"
+		}
+		rows = []string{m.paint(strings.ToUpper(phase), color, surface, true) + "   /   " + mode}
+		if m.state.Daemon {
+			rows[0] += "   /   DAEMON"
+		}
 		if active {
-			rows = append(rows, "Proxy connected - apps must use proxy")
+			if m.state.Tunnel != "" {
+				rows = append(rows, "Network lease verified on "+m.state.Tunnel)
+			} else {
+				rows = append(rows, "Proxy connected - apps must use proxy")
+			}
 			for _, p := range m.list.Profiles {
 				if p.ID == m.state.ID {
 					rows = append(rows, m.plain(p.Label)+" / "+strings.ToUpper(p.Protocol))
 					break
 				}
 			}
-			rows = append(rows, fmt.Sprintf("Dual HTTPS check  %d ms   %s UTC", m.state.ProbeMS, m.state.Verified.Format("15:04:05")))
-			if !m.state.ConnectedAt.IsZero() {
-				rows = append(rows, "sing-box "+engine.Version+"   /   Uptime "+time.Since(m.state.ConnectedAt).Truncate(time.Second).String())
+			if m.state.Tunnel != "" {
+				rows = append(rows, "IPv4 and IPv6 HTTPS   "+m.state.Verified.Format("15:04:05 UTC"))
+			} else {
+				rows = append(rows, fmt.Sprintf("Dual HTTPS check  %d ms   %s UTC", m.state.ProbeMS, m.state.Verified.Format("15:04:05")))
+				egress := m.list.Egress(m.state, m.ascii || m.mono)
+				if egress == "" {
+					egress = "Public IP: Not tested"
+					if !m.state.Ports.Authenticated && !m.session && !m.locked {
+						egress += "   g Refresh through proxy"
+					}
+				}
+				rows = append(rows, egress)
 			}
+			if !m.state.ConnectedAt.IsZero() {
+				name := "sing-box " + engine.Version
+				if m.state.Xray {
+					name = "Xray " + engine.XrayVersion
+				}
+				rows = append(rows, name+"   /   Uptime "+time.Since(m.state.ConnectedAt).Truncate(time.Second).String())
+			}
+		} else if m.state.Tunnel != "" {
+			hint := "Waiting for the network service."
+			switch phase {
+			case "Failed":
+				hint = "Check recovery before retrying."
+			case "Disconnecting":
+				hint = "Waiting for network rollback."
+			case "Verifying":
+				hint = "Keep SSH active and open a fresh login."
+			}
+			rows = append(rows, hint)
 		} else if m.locked {
 			rows = append(rows, "", "Welcome to Tunvexa.", "Press u to create or unlock your vault.")
 		} else {
@@ -155,8 +211,17 @@ func (m *model) content(w, h int) []string {
 			ports = m.state.Ports
 			label = "LOCAL ENDPOINTS"
 		}
-		endpoints := []string{fmt.Sprintf("SOCKS5    127.0.0.1:%d", ports.SOCKS), fmt.Sprintf("HTTP      127.0.0.1:%d", ports.HTTP)}
+		socks, http := ports.URLs()
+		endpoints := []string{"SOCKS5    " + strings.TrimPrefix(socks, "socks5h://"), "HTTP      " + strings.TrimPrefix(http, "http://")}
+		if ports.Authenticated {
+			label += " / AUTH"
+		}
 		scope := []string{"No route or DNS changes.", "Apps must use the proxy."}
+		if m.state.Tunnel != "" {
+			label = "TUNNEL INTERFACE"
+			endpoints = []string{m.state.Tunnel, "No local proxy listeners."}
+			scope = []string{"Service-managed routes.", "No always-on protection."}
+		}
 		if w >= 68 && h >= 19 {
 			top := m.panel("SESSION", rows, w, 7)
 			left := m.panel(label, endpoints, w/2-1, 5)
@@ -207,17 +272,31 @@ func (m *model) content(w, h int) []string {
 			}
 			rows = append(rows, fmt.Sprintf("%d entries    s Sort / %s     * Favorites", len(entries), order),
 				"a URI   i File   / Search   f Star   n Rename   v Test",
-				"g Group   b Tag   y Clone   x Delete   Enter Connect")
+				"Space Select   Ctrl+A All   Delete   o Columns   Enter Connect")
+			if m.canReview() {
+				rows = append(rows, "Enter Proxy    m Review tunnel plan")
+			}
 			for i := start; i < min(start+count, len(entries)); i++ {
 				p := entries[i]
 				flag := " "
-				if p.Favorite {
+				if m.picked[p.ID] {
+					flag = "+"
+				} else if p.Favorite {
 					flag = "*"
 				}
 				if p.Stale {
 					flag = "!"
 				}
 				s := fmt.Sprintf(" %s  %-12s  %s", flag, strings.ToUpper(p.Protocol), m.plain(p.Label))
+				if m.fullCols {
+					lat := "not tested"
+					if p.LatencyMS > 0 {
+						lat = fmt.Sprintf("%d ms", p.LatencyMS)
+					} else if p.TestStatus != "" {
+						lat = p.TestStatus
+					}
+					s = fmt.Sprintf(" %s %-5s %-4s %s %s %s", flag, strings.ToUpper(p.Protocol), p.Transport, m.endpoint(p.ID), lat, m.plain(p.Label))
+				}
 				if len(p.Groups) > 0 {
 					s += "  / " + m.plain(strings.Join(p.Groups, ", "))
 				}
@@ -260,8 +339,12 @@ func (m *model) content(w, h int) []string {
 				rows = append(rows, s)
 			}
 		}
+	case 5, 6, 7, 8:
+		rows = m.console(h)
 	case 3:
 		rows = []string{"Local diagnostics and portable setup", "", "Check platform, core integrity and TUN device.", "No gateway or public IP requests.", "", "Enter  Open doctor"}
+	case 9:
+		rows = []string{"Import from Clipboard          v", "Paste links manually           a on Profiles", "Import from TXT file           i", "OpenVPN .ovpn, WireGuard .conf, AnyConnect", "Preview counts invalid lines without storing them.", "Subscriptions found in a file are not fetched.", "v2rayN guiNConfig.json: tunvexa migrate --file"}
 	case 4:
 		rows = []string{
 			"Tab / Shift+Tab   Switch pages    j/k Move",
@@ -270,12 +353,21 @@ func (m *model) content(w, h int) []string {
 			"c  Select or stop a local proxy   d Doctor",
 			"2  Profiles        a Add URI      v Test",
 			"3  Subscriptions   a Direct       p Via proxy",
-			"Esc  Back or cancel    q Quit and stop local session",
-			"Verified proxies cover participating apps only.",
+			"Esc  Back or cancel    q Exit    10 Import",
+			"Ctrl+P Commands    6 Routes    7 Engines    8 Settings",
 			"Use an HTTPS probe you control. No telemetry.",
 		}
 	}
 	return m.panel(title, rows, w, h)
+}
+
+func (m *model) endpoint(id string) string {
+	for _, ep := range m.list.Endpoints {
+		if ep.ID == id && ep.Server != "" && ep.Port != 0 {
+			return ep.Server + ":" + fmt.Sprintf("%d", ep.Port)
+		}
+	}
+	return "—"
 }
 
 func (m *model) View() tea.View {
@@ -283,6 +375,9 @@ func (m *model) View() tea.View {
 		v := tea.NewView(ansi.Truncate("Resize to 60x16 or use tunvexa --help. q Quit", max(0, m.w), ""))
 		v.AltScreen = true
 		return v
+	}
+	if m.review != nil {
+		return m.reviewView()
 	}
 	w := min(136, m.w) - 2
 	h := min(40, m.h) - 5
@@ -298,13 +393,15 @@ func (m *model) View() tea.View {
 		}
 	} else {
 		var tabs []string
-		for i, p := range pages {
+		start := max(0, min(m.page-1, len(pages)-3))
+		for i := start; i < start+3; i++ {
+			p := fmt.Sprintf("%d %s", i+1, pages[i])
 			if i == m.page {
 				p = m.paint("["+p+"]", mint, midnight, true)
 			}
 			tabs = append(tabs, p)
 		}
-		lines = append(lines, " "+strings.Join(tabs, "  "))
+		lines = append(lines, " "+fit(strings.Join(tabs, "  "), w))
 		for _, s := range m.content(w, h) {
 			lines = append(lines, " "+s)
 		}
@@ -312,12 +409,21 @@ func (m *model) View() tea.View {
 	note := m.notice
 	if note == "" {
 		note = "Local proxy only. No telemetry."
+		if m.state.Tunnel != "" {
+			note = "Tunnel Mode requires live SSH management."
+		}
+	}
+	if m.state.Tunnel != "" && m.state.Phase == "Verifying" && m.runtime.Managed && m.page == 0 && !m.locked {
+		note = "Keep SSH active. Open a second login. c Cancel."
 	}
 	if m.session && m.state.Phase == "Connected" {
 		note = "Verified through SOCKS and HTTP. Press c to disconnect."
 	}
-	lines = append(lines, m.paint(" "+fit(note, w), warning, midnight, false), m.paint(" "+fit("Tab Navigate   Enter Select   d Doctor   ? Help   q Quit", w), muted, midnight, false))
+	lines = append(lines, m.paint(" "+fit(note, w), warning, midnight, false), m.paint(" "+fit("Tab Navigate   Ctrl+P Commands   d Doctor   ? Help   q Quit", w), muted, midnight, false))
 	v := tea.NewView(strings.Join(lines, "\n"))
 	v.AltScreen = true
+	if m.mouse {
+		v.MouseMode = tea.MouseModeCellMotion
+	}
 	return v
 }

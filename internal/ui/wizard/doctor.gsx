@@ -10,15 +10,23 @@ type panel struct {
  report app.Report
  page *tui.State[int]
  setup bool
+ install bool
 }
 
 func (p *panel) KeyMap() tui.KeyMap {
  back := func(e tui.KeyEvent){e.App().Stop()}
- next := func(e tui.KeyEvent){p.page.Set(1-p.page.Get())}
+ next := func(e tui.KeyEvent){p.page.Set((p.page.Get()+1)%2)}
  return tui.KeyMap{
   tui.On(tui.Rune('q'),back), tui.On(tui.KeyEscape,back), tui.On(tui.KeyCtrlC,back),
   tui.On(tui.KeyTab,next),tui.On(tui.KeyLeft,next),tui.On(tui.KeyRight,next),
+  tui.On(tui.Rune('i'),func(e tui.KeyEvent){
+   if p.report.OS=="linux" && (p.report.Arch=="amd64" || p.report.Arch=="arm64"){p.page.Set(2)}
+  }),
+  tui.On(tui.Rune('y'),func(e tui.KeyEvent){
+   if p.page.Get()==2{p.install=true;e.App().Stop()}
+  }),
   tui.On(tui.KeyEnter,func(e tui.KeyEvent){
+   if p.page.Get()==2{return}
    if p.page.Get()==0{next(e);return}
    p.setup=true
    e.App().Stop()
@@ -43,6 +51,18 @@ templ (p *panel) Render(){
    <span>Checks are local. No network request was made.</span>
    <br />
    <span>Enter  Portable setup     Esc  Back</span>
+   if p.report.OS=="linux" && (p.report.Arch=="amd64" || p.report.Arch=="arm64"){
+    <span>i  Review user installation</span>
+   }
+  }else if p.page.Get()==2{
+   <span class="font-bold">Install user proxy files</span>
+   <span>~/.local/lib/tunvexa/   Controller and verified core</span>
+   <span>~/.config/systemd/user/tunvexad.service</span>
+   <span>No downloads, root access or service activation.</span>
+   <span>Tunnel is unavailable. Distribution approval pending.</span>
+   <span>Undo with uninstall --user --yes. Vault retained.</span>
+   <br />
+   <span>y  Confirm installation     Esc  Cancel</span>
   }else{
    <span class="font-bold">Prepare this portable workspace</span>
    <span>Create or verify a private data directory and lock.</span>

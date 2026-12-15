@@ -19,6 +19,7 @@ import (
 type Policy struct {
 	// Zero selects direct HTTPS with public destinations only.
 	SOCKS     int
+	Host      string
 	PrivateIP string
 	Format    string
 	Timeout   time.Duration
@@ -44,7 +45,7 @@ func checkedDial(lookup lookupFunc, connect dialFunc, pin netip.Addr) dialFunc {
 				if ip.Unmap() != pin {
 					return nil, blocked
 				}
-			} else if !public(ip) {
+			} else if !PublicAddress(ip) {
 				return nil, blocked
 			}
 		}
@@ -58,6 +59,20 @@ func checkedDial(lookup lookupFunc, connect dialFunc, pin netip.Addr) dialFunc {
 		}
 		return nil, failed
 	}
+}
+
+// PublicURL checks a candidate without DNS or network access. Fetch validates
+// every resolved address again and dials only checked IP literals.
+func PublicURL(raw string) bool {
+	if (Policy{}).Validate(raw) != nil || strings.ContainsAny(raw, " #") {
+		return false
+	}
+	u, _ := url.Parse(raw)
+	host := strings.ToLower(u.Hostname())
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return PublicAddress(ip)
+	}
+	return host != "localhost" && !strings.HasSuffix(host, ".localhost") && strings.Trim(host, "0123456789.") != ""
 }
 
 func (p Policy) Validate(raw string) error {
@@ -112,7 +127,13 @@ func (p Policy) transport(ctx context.Context, lookup lookupFunc) (*http.Transpo
 	d := &net.Dialer{Timeout: 5 * time.Second}
 	dial := d.DialContext
 	if p.SOCKS != 0 {
-		gateway, err := proxy.SOCKS5("tcp", net.JoinHostPort("127.0.0.1", strconv.Itoa(p.SOCKS)), nil, d)
+		if p.Host == "" {
+			p.Host = "127.0.0.1"
+		}
+		if p.Host != "127.0.0.1" && p.Host != "::1" {
+			return nil, domain.Fail(domain.Invalid, "Invalid loopback proxy host.")
+		}
+		gateway, err := proxy.SOCKS5("tcp", net.JoinHostPort(p.Host, strconv.Itoa(p.SOCKS)), nil, d)
 		dialer, ok := gateway.(proxy.ContextDialer)
 		if err != nil || !ok {
 			return nil, failed
