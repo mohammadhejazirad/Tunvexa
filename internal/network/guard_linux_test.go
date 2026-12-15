@@ -37,6 +37,13 @@ func TestNetworkPolicy(t *testing.T) {
 	if !p.valid() {
 		t.Fatal("valid policy")
 	}
+	for _, carrier := range []string{"udp", "tcp", "tcp+udp", "tcp udp", "any", "udp\naccept"} {
+		p.Carrier = carrier
+		if p.valid() != (carrier == "udp" || carrier == "tcp" || carrier == "tcp+udp") {
+			t.Fatal("carrier policy")
+		}
+	}
+	p.Carrier = ""
 	p.Include = []netip.Prefix{netip.MustParsePrefix("10.0.0.0/8"), netip.MustParsePrefix("10.1.1.0/24")}
 	if p.valid() {
 		t.Fatal("overlap")
@@ -91,6 +98,22 @@ func TestNamespaceGuard(t *testing.T) {
 	}
 	defer c.Close()
 	p := Policy{Endpoint: netip.MustParseAddrPort("192.0.2.2:14443"), MTU: 1400}
+	switch mode {
+	case "vision":
+		p.Endpoint = netip.MustParseAddrPort("192.0.2.2:14445")
+	case "trojan":
+		p.Endpoint = netip.MustParseAddrPort("192.0.2.2:14446")
+	case "anytls":
+		p.Endpoint = netip.MustParseAddrPort("192.0.2.2:14447")
+	case "hysteria2":
+		p.Endpoint, p.Carrier = netip.MustParseAddrPort("192.0.2.2:14448"), "udp"
+	case "tuic":
+		p.Endpoint, p.Carrier = netip.MustParseAddrPort("192.0.2.2:14449"), "udp"
+	case "shadowsocks":
+		p.Endpoint, p.Carrier = netip.MustParseAddrPort("192.0.2.2:14450"), "tcp+udp"
+	case "ss2022":
+		p.Endpoint, p.Carrier = netip.MustParseAddrPort("192.0.2.2:14451"), "tcp+udp"
+	}
 	if mode == "timeout" {
 		p.Confirmation = 2 * time.Second
 	}
@@ -99,7 +122,7 @@ func TestNamespaceGuard(t *testing.T) {
 		p.Include = []netip.Prefix{netip.MustParsePrefix("198.18.1.0/24"), netip.MustParsePrefix("2001:db8:1::/64")}
 	}
 	e = Watch(dir, p, c.(*net.UnixConn))
-	if mode == "timeout" || mode == "eof" || mode == "gateway" || mode == "dns" || mode == "ssh-loss" || mode == "link-down" {
+	if mode == "timeout" || mode == "eof" || mode == "gateway" || mode == "dns" || mode == "ssh-loss" || mode == "link-down" || mode == "address" || mode == "foreign-rule" {
 		if !errors.Is(e, unsafeNetwork) {
 			t.Fatal("expected revoked lease", e)
 		}

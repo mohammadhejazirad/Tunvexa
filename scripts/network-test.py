@@ -1,5 +1,6 @@
 """Destructive kernel tests confined to two fresh, unprivileged Linux namespaces."""
 import array
+import base64
 import hashlib
 import http.server
 import json
@@ -308,7 +309,7 @@ def run(out, root, children):
     (root / "resolv").write_text("nameserver " + DNS + "\n")
     check("mount", "--bind", root / "resolv", "/etc/resolv.conf")
     ip("link", "set", "lo", "up")
-    host = start("unshare", "--net", "sleep", "180")
+    host = start("unshare", "--net", "sleep", "240")
     until(lambda: os.readlink(f"/proc/{host.pid}/ns/net") != os.readlink(NS))
     ns = ["nsenter", "-t", str(host.pid), "-n"]
     ip("link", "add", "tvxlab", "type", "veth", "peer", "name", "server")
@@ -363,6 +364,35 @@ def run(out, root, children):
                             "users": [{"uuid": identity}]}], "outbounds": [{"type": "direct"}]}
     config["inbounds"].append({"type": "vmess", "listen": PEER, "listen_port": 14444,
                                "users": [{"uuid": identity}]})
+    outbounds = {
+        "full": dict(type="vless", server=PEER, server_port=14443, uuid=identity),
+        "split": dict(type="vmess", server=PEER, server_port=14444, uuid=identity, security="auto"),
+    }
+    for i, name in enumerate(("vision", "trojan", "anytls", "hysteria2", "tuic", "shadowsocks", "ss2022")):
+        port = 14445 + i
+        protocol = {"vision": "vless", "ss2022": "shadowsocks"}.get(name, name)
+        inbound = dict(type=protocol, listen=PEER, listen_port=port)
+        outbound = dict(type=protocol, server=PEER, server_port=port)
+        if protocol == "shadowsocks":
+            fields = dict(method="aes-256-gcm", password=secrets.token_urlsafe(24))
+            if name == "ss2022":
+                fields = dict(method="2022-blake3-aes-128-gcm",
+                              password=base64.b64encode(secrets.token_bytes(16)).decode())
+            inbound.update(fields)
+            outbound.update(fields)
+        else:
+            user = dict(password=secrets.token_urlsafe(24))
+            if name == "vision":
+                user = dict(uuid=identity, flow="xtls-rprx-vision")
+            elif name == "tuic":
+                user["uuid"] = identity
+            inbound["users"] = [user]
+            inbound["tls"] = dict(enabled=True, certificate=(root / "cert").read_text(),
+                                  key=(root / "key").read_text())
+            outbound.update(user)
+            outbound["tls"] = dict(enabled=True, server_name="feed.test")
+        config["inbounds"].append(inbound)
+        outbounds[name] = outbound
     peer = start(*ns, out / "lab-server", "run", "-c", "stdin", stdin=sp.PIPE,
                  stdout=sp.DEVNULL, stderr=sp.DEVNULL)
     peer.stdin.write(json.dumps(config).encode())
@@ -435,7 +465,7 @@ def run(out, root, children):
     if os.environ.get("TVX_WG"):
         wireguard(out, ns, root)
     before = snapshot()
-    for trial in ["full", "split", "timeout", "eof", "gateway", "dns", "link-down", "ssh-loss", "recover-kill", "conflict"]:
+    for trial in [*outbounds, "timeout", "eof", "gateway", "dns", "link-down", "address", "foreign-rule", "ssh-loss", "recover-kill", "conflict"]:
         ctl, control = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         with ctl, control:
             ctl.settimeout(10)
@@ -451,21 +481,30 @@ def run(out, root, children):
             stop(ssh())
             if trial == "split":
                 datagram(PEER, 13000)
-            if trial in ("full", "split"):
+            if trial in outbounds:
+                dest = str(outbounds[trial]["server_port"])
+                udp_peer = trial in ("hysteria2", "tuic", "shadowsocks", "ss2022")
+                tcp_peer = trial not in ("hysteria2", "tuic")
+                for proto, direct in (("udp", udp_peer), ("tcp", tcp_peer)):
+                    route = ip("-j", "route", "get", PEER, "ipproto", proto, "dport", dest)
+                    assert (json.loads(route)[0]["dev"] == "tvxlab") == (direct or trial == "split")
+                    if trial != "split":
+                        other = ip("-j", "route", "get", PEER, "ipproto", proto, "dport", "13333")
+                        assert json.loads(other)[0]["dev"] == "tvx0"
                 # The worker inherits the opened TUN as descriptor 4.
                 for attempt in range(2):
                     core = start("setpriv", "--ambient-caps=-all", "--inh-caps=-all", "--no-new-privs",
                                  sys.executable, HERE, "worker", str(fd), out / "tunvexa-core", stdin=sp.PIPE,
-                                 stdout=sp.PIPE, pass_fds=(fd,))
-                    request = {"MTU": 1400, "Out": {"type": "vless", "server": PEER,
-                                "server_port": 14443, "uuid": identity}}
-                    if trial == "split":
-                        request["Out"].update(type="vmess", server_port=14444, security="auto")
+                                 stdout=sp.PIPE, pass_fds=(fd,), env=dict(os.environ, SSL_CERT_FILE=str(root / "cert")))
+                    request = {"MTU": 1400, "Out": outbounds[trial]}
                     core.stdin.write(json.dumps(request).encode())
                     core.stdin.close()
                     assert select.select([core.stdout], [], [], 5)[0] and len(core.stdout.read(16)) == 16, core.poll()
                     assert "CapEff:\t0000000000000000" in Path(f"/proc/{core.pid}/status").read_text()
-                    verify(root)
+                    try:
+                        verify(root)
+                    except Exception as exc:
+                        raise RuntimeError(f"Data path failed for {trial} on attempt {attempt+1}") from exc
                     heartbeat(session)
                     ctl.send(b"C")
                     assert ctl.recv(1) == b"V"
@@ -504,6 +543,12 @@ def run(out, root, children):
             elif trial == "dns":
                 (root / "resolv").write_text("nameserver 198.18.0.54\n")
                 ctl.send(b"C")
+            elif trial == "address":
+                ip("address", "add", "198.51.100.1/32", "dev", "tvx0")
+                ctl.send(b"C")
+            elif trial == "foreign-rule":
+                ip("-6", "rule", "add", "priority", "18001", "to", "2001:db8:5::/64", "table", "main")
+                ctl.send(b"C")
             elif trial == "link-down":
                 ip("link", "set", "tvx0", "down")
                 ctl.send(b"C")
@@ -541,6 +586,9 @@ def run(out, root, children):
             if trial == "dns":
                 assert (root / "resolv").read_text() == "nameserver 198.18.0.54\n"
                 (root / "resolv").write_text("nameserver " + DNS + "\n")
+            if trial == "foreign-rule":
+                assert b"18001" in ip("-j", "-6", "rule")
+                ip("-6", "rule", "del", "priority", "18001", "to", "2001:db8:5::/64", "table", "main")
             if trial == "gateway":
                 ip("route", "del", PEER + "/32", "dev", "lo")
             if trial == "conflict":
@@ -585,4 +633,4 @@ if __name__ == "__main__":
                        TVX_MOUNT=os.readlink("/proc/self/ns/mnt"))
             sp.run(["unshare", "--map-current-user", "--keep-caps", "--net", "--mount",
                     "--propagation", "private", sys.executable, HERE, "isolated", out],
-                   env=env, check=True, timeout=120)
+                   env=env, check=True, timeout=180)

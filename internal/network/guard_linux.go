@@ -25,7 +25,11 @@ import (
 // Its only control channel is an inherited private Unix socket. The caller
 // receives a TUN descriptor, never a reusable network capability.
 type Policy struct {
-	Endpoint     netip.AddrPort
+	Endpoint netip.AddrPort
+	// Carrier only describes the outer peer. Never grant a generic UDP
+	// bypass to allow datagrams inside the tunnel. Empty retains TCP for
+	// journals written before UDP endpoints were supported.
+	Carrier      string `json:",omitempty"`
 	MTU          int
 	Include      []netip.Prefix
 	Confirmation time.Duration
@@ -52,6 +56,7 @@ type lease struct {
 	Resolvers                   []netip.Addr
 	FirewallDigest              string
 	RouteDigest                 string
+	AddressDigest               string `json:",omitempty"`
 	Rules                       []rule
 }
 type rule struct {
@@ -95,9 +100,38 @@ func snapshot() (Snapshot, []netip.Addr, error) {
 	s.DNS, dns, e = readDNS()
 	return s, dns, e
 }
+func (p Policy) carriers() []string {
+	switch p.Carrier {
+	case "", "tcp":
+		return []string{"tcp"}
+	case "udp":
+		return []string{"udp"}
+	case "tcp+udp":
+		return []string{"tcp", "udp"}
+	default:
+		return nil
+	}
+}
+
+// A policy with two carriers must have an unambiguous single peer path.
+func (p Policy) peerRoute() (route, error) {
+	var path route
+	for i, network := range p.carriers() {
+		r, err := lookup(p.Endpoint.Addr(), "ipproto", network, "dport", port(p.Endpoint))
+		if err != nil || i > 0 && r != path {
+			return route{}, unsafeNetwork
+		}
+		path = r
+	}
+	if path.Dev == "" {
+		return route{}, unsafeNetwork
+	}
+	return path, nil
+}
+
 func (p Policy) valid() bool {
 	a := p.Endpoint.Addr()
-	if !a.IsGlobalUnicast() || a.Zone() != "" || a.Is4In6() || p.Endpoint.Port() == 0 || p.Endpoint.Port() == 53 || p.Endpoint.Port() == 853 || p.MTU < 1280 || p.MTU > 1500 || p.Confirmation < time.Second || p.Confirmation > 5*time.Minute || len(p.Include) > 64 {
+	if len(p.carriers()) == 0 || !a.IsGlobalUnicast() || a.Zone() != "" || a.Is4In6() || p.Endpoint.Port() == 0 || p.Endpoint.Port() == 53 || p.Endpoint.Port() == 853 || p.MTU < 1280 || p.MTU > 1500 || p.Confirmation < time.Second || p.Confirmation > 5*time.Minute || len(p.Include) > 64 {
 		return false
 	}
 	for i, x := range p.Include {
@@ -137,7 +171,7 @@ func preflight(p Policy) (*lease, error) {
 	if e != nil || !l.Managed.Local.IsValid() {
 		return nil, unsafeNetwork
 	}
-	l.PeerRoute, e = lookup(p.Endpoint.Addr(), "ipproto", "tcp", "dport", port(p.Endpoint))
+	l.PeerRoute, e = p.peerRoute()
 	if e != nil {
 		return nil, e
 	}
@@ -226,7 +260,9 @@ func (l *lease) firewall() string {
 	f := nftFamily(m.Local.Addr())
 	add(fmt.Sprintf("oifname %q %s saddr %s %s daddr %s tcp sport %d ct direction reply accept", l.ManagementRoute.Dev, f, m.Local.Addr(), f, m.Remote.Addr(), m.Local.Port()))
 	peer := l.Policy.Endpoint
-	add(fmt.Sprintf("oifname %q %s daddr %s tcp dport %d accept", l.PeerRoute.Dev, nftFamily(peer.Addr()), peer.Addr(), peer.Port()))
+	for _, network := range l.Policy.carriers() {
+		add(fmt.Sprintf("oifname %q %s daddr %s %s dport %d accept", l.PeerRoute.Dev, nftFamily(peer.Addr()), peer.Addr(), network, peer.Port()))
+	}
 	if len(l.Policy.Include) > 0 {
 		add("meta l4proto { tcp, udp } th dport { 53, 853 } drop")
 		for _, p := range l.prefixes() {
@@ -239,11 +275,13 @@ func (l *lease) firewall() string {
 func (l *lease) rules() []rule {
 	m := l.Managed
 	peer := l.Policy.Endpoint
-	return []rule{
+	rules := []rule{
 		{family(m.Local.Addr()), 18090, []string{"from", m.Local.Addr().String(), "to", m.Remote.Addr().String(), "ipproto", "tcp", "sport", port(m.Local)}, "main", nil},
-		{family(peer.Addr()), 18091, []string{"to", peer.Addr().String(), "ipproto", "tcp", "dport", port(peer)}, "main", nil},
-		{"-4", 18100, nil, table, nil}, {"-6", 18100, nil, table, nil},
 	}
+	for i, network := range l.Policy.carriers() {
+		rules = append(rules, rule{family(peer.Addr()), 18091 + i, []string{"to", peer.Addr().String(), "ipproto", network, "dport", port(peer)}, "main", nil})
+	}
+	return append(rules, rule{"-4", 18100, nil, table, nil}, rule{"-6", 18100, nil, table, nil})
 }
 
 func (r rule) execute(op string) error {
@@ -332,6 +370,66 @@ func (l *lease) routeDigest() (string, error) {
 	return fmt.Sprintf("%x", sha256.Sum256(all)), nil
 }
 
+// A foreign rule at a different priority can redirect traffic without
+// touching any of our rules. Compare the complete ordered policy per family.
+func (l *lease) verifyRules() error {
+	for i, family := range []string{"-4", "-6"} {
+		var original, current []json.RawMessage
+		b, err := readRules(family)
+		if err != nil || json.Unmarshal(l.Before.Rules[i], &original) != nil || json.Unmarshal(b, &current) != nil {
+			return unsafeNetwork
+		}
+		var expected []json.RawMessage
+		for _, r := range l.Rules {
+			if r.Family == family {
+				expected = append(expected, r.Readback)
+			}
+		}
+		if len(current) != len(original)+len(expected) {
+			return conflict
+		}
+		for _, raw := range current {
+			if len(expected) > 0 && bytes.Equal(raw, expected[0]) {
+				expected = expected[1:]
+			} else if len(original) > 0 && bytes.Equal(raw, original[0]) {
+				original = original[1:]
+			} else {
+				return conflict
+			}
+		}
+	}
+	return nil
+}
+
+func addressDigest() (string, error) {
+	b, err := tool(ip, "", "-j", "address", "show", "dev", profiles.Device)
+	if err != nil {
+		return "", err
+	}
+	var rows []struct {
+		Addresses []struct {
+			Local  string
+			Length int `json:"prefixlen"`
+		} `json:"addr_info"`
+	}
+	if json.Unmarshal(b, &rows) != nil || len(rows) != 1 {
+		return "", unsafeNetwork
+	}
+	var ipv4, ipv6 bool
+	for _, addr := range rows[0].Addresses {
+		switch addr.Local + "/" + strconv.Itoa(addr.Length) {
+		case profiles.Tunnel4:
+			ipv4 = true
+		case profiles.Tunnel6:
+			ipv6 = true
+		}
+	}
+	if !ipv4 || !ipv6 {
+		return "", unsafeNetwork
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(b)), nil
+}
+
 func (l *lease) apply(dir string) error {
 	for _, args := range [][]string{
 		{"addr", "add", profiles.Tunnel4, "dev", profiles.Device},
@@ -352,9 +450,13 @@ func (l *lease) apply(dir string) error {
 		return err
 	}
 	l.RouteDigest = digest
+	l.AddressDigest, err = addressDigest()
+	if err != nil {
+		return err
+	}
 	// Preserve management and upstream routes before changing traffic policy.
-	for i, r := range l.rules() {
-		if i == 2 {
+	for _, r := range l.rules() {
+		if r.Table == table && l.FirewallDigest == "" {
 			if _, e := tool(nft, l.firewall(), "-f", "-"); e != nil {
 				return e
 			}
@@ -399,8 +501,7 @@ func (l *lease) verify() error {
 	if e != nil || r != l.ManagementRoute {
 		return unsafeNetwork
 	}
-	peer := l.Policy.Endpoint
-	if r, e := lookup(peer.Addr(), "ipproto", "tcp", "dport", port(peer)); e != nil || r != l.PeerRoute {
+	if r, e := l.Policy.peerRoute(); e != nil || r != l.PeerRoute {
 		return unsafeNetwork
 	}
 	for _, a := range l.Resolvers {
@@ -412,12 +513,10 @@ func (l *lease) verify() error {
 	if d, e := l.digest(); e != nil || d != l.FirewallDigest {
 		return conflict
 	}
-	for _, r := range l.Rules {
-		if b, e := r.read(); e != nil || !bytes.Equal(b, r.Readback) {
-			return conflict
-		}
+	if d, e := addressDigest(); e != nil || d != l.AddressDigest {
+		return conflict
 	}
-	return nil
+	return l.verifyRules()
 }
 
 // Kernel routes and addresses share the lifetime of the nonpersistent TUN.
