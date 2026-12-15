@@ -44,15 +44,6 @@ func TestUntrusted(t *testing.T) {
 		t.Fatal("executed untrusted file")
 	}
 }
-func free(t *testing.T) int {
-	t.Helper()
-	l, e := net.Listen("tcp4", "127.0.0.1:0")
-	if e != nil {
-		t.Fatal(e)
-	}
-	defer l.Close()
-	return l.Addr().(*net.TCPAddr).Port
-}
 func TestDataPlane(t *testing.T) {
 	for _, variant := range []string{"shadowsocks", "ss2022", "socks4", "socks4a", "socks5", "http", "vmess", "vmess-ws", "vmess-grpc", "vmess-httpupgrade", "vless", "vless-ws", "vless-grpc", "vless-httpupgrade"} {
 		t.Run(variant, func(t *testing.T) { transfer(t, variant) })
@@ -78,7 +69,7 @@ func transfer(t *testing.T, variant string) {
 	defer target.Close()
 	pool := x509.NewCertPool()
 	pool.AddCert(target.Certificate())
-	serverPort := free(t)
+	serverPort, releasePeer := reserveLabPort(t)
 	pass := rand.Text()
 	server, err := openLab(os.Getenv("TUNVEXA_TEST_SERVER"))
 	if err != nil {
@@ -140,15 +131,18 @@ func transfer(t *testing.T, variant string) {
 	defer stop()
 	cmd := command(labCtx, server, "run")
 	cmd.Stdin = bytes.NewReader(cfg)
+	releasePeer()
 	startLabServer(t, cmd)
 	defer func() { stop(); _ = cmd.Wait() }()
 	dir := t.TempDir()
 	os.Chmod(dir, 0700)
-	spec := Spec{Core: path, Dir: dir, ID: "lab", Ports: Ports{SOCKS: free(t), HTTP: free(t)}, Probe: target.URL + "/ready", roots: pool,
+	ports, releaseLocal := reserveLabListeners(t)
+	spec := Spec{Core: path, Dir: dir, ID: "lab", Ports: ports, Probe: target.URL + "/ready", roots: pool,
 		Out: out}
 	if e := spec.Check(ctx); e != nil {
 		t.Fatal(e)
 	}
+	releaseLocal()
 	var states []string
 	err = spec.Run(ctx, func(s State) {
 		states = append(states, s.Phase)

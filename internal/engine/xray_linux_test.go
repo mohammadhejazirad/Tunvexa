@@ -52,7 +52,7 @@ func TestXHTTP(t *testing.T) {
 	}
 	lines := func(b []byte) []string { return strings.Split(strings.TrimSpace(string(b)), "\n") }
 	pair := map[string]any{"certificate": lines(cert), "key": lines(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key}))}
-	port := free(t)
+	port, releasePeer := reserveLabPort(t)
 	uri := fmt.Sprintf("vless://%s@127.0.0.1:%d?encryption=none&security=tls&sni=example.com&alpn=h2&type=xhttp&mode=packet-up&host=example.com&path=%%2Flab", id, port)
 	entries, e := profiles.Parse([]byte(uri))
 	if e != nil {
@@ -76,6 +76,7 @@ func TestXHTTP(t *testing.T) {
 	}
 	server := base.worker(ctx, f, "run")
 	server.Stdin = bytes.NewReader(cfg)
+	releasePeer()
 	if e = server.Start(); e != nil {
 		t.Fatal(e)
 	}
@@ -98,7 +99,8 @@ func TestXHTTP(t *testing.T) {
 			attempt, stop := context.WithTimeout(ctx, 7*time.Second)
 			defer stop()
 			s := base
-			s.Ports = Ports{SOCKS: free(t), HTTP: free(t)}
+			ports, releaseLocal := reserveLabListeners(t)
+			s.Ports = ports
 			if tc == "wrong-id" {
 				s.Out.UUID = "00000000-0000-4000-8000-000000000002"
 			}
@@ -121,6 +123,7 @@ func TestXHTTP(t *testing.T) {
 			if tc != "untrusted-ca" {
 				child.Env = append(child.Env, "SSL_CERT_FILE="+ca)
 			}
+			releaseLocal()
 			if e = child.Start(); e != nil {
 				t.Fatal(e)
 			}

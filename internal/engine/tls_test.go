@@ -65,7 +65,7 @@ func TestTLSLab(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
 			password := rand.Text()
-			port := free(t)
+			port, releasePeer := reserveLabPort(t)
 			user := map[string]string{"password": password}
 			auth := password
 			protocol := scheme
@@ -154,6 +154,7 @@ func TestTLSLab(t *testing.T) {
 			defer server.Close()
 			remote := command(ctx, server, "run")
 			remote.Stdin = bytes.NewReader(config)
+			releasePeer()
 			startLabServer(t, remote)
 			defer func() { cancel(); _ = remote.Wait() }()
 
@@ -176,7 +177,8 @@ func TestTLSLab(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			spec := Spec{Core: corePath, Ports: Ports{SOCKS: free(t), HTTP: free(t)}, Probe: origin.URL, roots: roots, Out: entries[0].Out}
+			ports, releaseLocal := reserveLabListeners(t)
+			spec := Spec{Core: corePath, Ports: ports, Probe: origin.URL, roots: roots, Out: entries[0].Out}
 			request, e := spec.config()
 			if e != nil {
 				t.Fatal(e)
@@ -195,6 +197,7 @@ func TestTLSLab(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
+			releaseLocal()
 			if e = worker.Start(); e != nil {
 				t.Fatal(e)
 			}
