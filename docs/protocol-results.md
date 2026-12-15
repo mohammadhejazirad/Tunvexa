@@ -1,6 +1,6 @@
 # Local protocol results
 
-Host Linux 7.0.0-48-generic x86_64. Worker SHA-256 `51d00ec5d5e078fbb57e1bf59d69b5d8d8417b20bb9df0e7bf3ec642179f5365`.
+Host Linux 7.0.0-48-generic x86_64. Worker SHA-256 `373810e409f1edbd0630b6abd9c9d861a82791c29b3d3a00e799c207b65a0e5f`.
 
 Peer SHA-256 `916428eb40cb11f5eec2b04ae8e0922c8286a80fb8f6dc3590750e3f1073dc03`.
 The default lab peer includes a [Trojan stream-read fix](provenance.md#trojan-lab-peer). Stock 1.14.9 HTTPUpgrade was intermittent.
@@ -26,6 +26,13 @@ Only the peer maps the reserved test hostname. Both local listeners must reach t
 | VLESS gRPC | `TestDataPlane/vless-grpc` | PASS | PASS | PASS | PASS | PASS | PASS | PASS |
 | VLESS HTTPUpgrade | `TestDataPlane/vless-httpupgrade` | PASS | PASS | PASS | PASS | PASS | PASS | PASS |
 | VLESS TLS | `TestTLSLab/vless-tls` | PASS | PASS | PASS | PASS | PASS | PASS | PASS |
+| VLESS TLS WebSocket | `TestTLSLab/vless-tls-ws` | PASS | PASS | PASS | PASS | PASS | PASS | PASS |
+| VLESS TLS gRPC | `TestTLSLab/vless-tls-grpc` | PASS | PASS | PASS | PASS | PASS | PASS | PASS |
+| VLESS TLS HTTPUpgrade | `TestTLSLab/vless-tls-httpupgrade` | PASS | PASS | PASS | PASS | PASS | PASS | PASS |
+| VMess TLS | `TestTLSLab/vmess-tls` | PASS | PASS | PASS | PASS | PASS | PASS | PASS |
+| VMess TLS WebSocket | `TestTLSLab/vmess-tls-ws` | PASS | PASS | PASS | PASS | PASS | PASS | PASS |
+| VMess TLS gRPC | `TestTLSLab/vmess-tls-grpc` | PASS | PASS | PASS | PASS | PASS | PASS | PASS |
+| VMess TLS HTTPUpgrade | `TestTLSLab/vmess-tls-httpupgrade` | PASS | PASS | PASS | PASS | PASS | PASS | PASS |
 | VLESS TLS with XTLS Vision | `TestTLSLab/vless-vision` | PASS | PASS | PASS | PASS | PASS | PASS | PASS |
 | VLESS REALITY | `TestTLSLab/vless-reality` | PASS | PASS | PASS | PASS | PASS | PASS | PASS |
 | VLESS REALITY with XTLS Vision | `TestTLSLab/vless-reality-vision` | PASS | PASS | PASS | PASS | PASS | PASS | PASS |
@@ -41,5 +48,7 @@ Only the peer maps the reserved test hostname. Both local listeners must reach t
 ## Rejection tests
 
 - `TestTLSLab/vless-wrong-key` PASS
+- `TestTLSLab/vless-wrong-user` PASS
+- `TestTLSLab/vmess-wrong-user` PASS
 - `TestTLSLab/wrong-host` PASS
 - `TestTLSLab/wrong-password` PASS

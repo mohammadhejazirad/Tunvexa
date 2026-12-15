@@ -195,14 +195,14 @@ apk --no-network --no-progress fix --reinstall tunvexa-internal
 su lab -c 'tunvexa engines verify'
 su lab -c 'TUNVEXA_TEST_SERVER=/lab-server TUNVEXA_TEST_CORE=/usr/lib/tunvexa/tunvexa-core /engine.test -test.run="^(TestDataPlane|TestTLSLab)$" -test.v -test.timeout=90s' >/results 2>&1
 if grep -E 'SKIP|FAIL' /results; then exit 1; fi
-test "$(grep -c '/reconnect (' /results)" = 26
-test "$(grep -c '/duplex (' /results)" = 26
-test "$(grep -c '/udp4 (' /results)" = 22
-test "$(grep -c '/udp6 (' /results)" = 22
-test "$(grep -c '/remote-name (' /results)" = 25
-test "$(grep -c '/ipv6-origin (' /results)" = 24
-grep -E 'TestTLSLab/.*(wrong-host|wrong-password|wrong-key).*[(]' /results
-echo 'PASS Alpine 26 duplex, 26 reconnect, 22 UDP per family, 25 remote name and 24 IPv6 origin cases'
+test "$(grep -c '/reconnect (' /results)" = 33
+test "$(grep -c '/duplex (' /results)" = 33
+test "$(grep -c '/udp4 (' /results)" = 29
+test "$(grep -c '/udp6 (' /results)" = 29
+test "$(grep -c '/remote-name (' /results)" = 32
+test "$(grep -c '/ipv6-origin (' /results)" = 31
+test "$(grep -cE 'TestTLSLab/.*(wrong-host|wrong-password|wrong-key|wrong-user).*[(]' /results)" = 5
+echo 'PASS Alpine 33 duplex, 33 reconnect, 29 UDP per family, 32 remote name and 31 IPv6 origin cases'
 if [ -d /rc-packages ]; then
     apk --no-network verify /rc-packages/*.apk
     apk --no-network --no-progress add /rc-packages/*.apk

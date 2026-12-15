@@ -27,6 +27,13 @@ cases = {
     },
     "TestTLSLab": {
         "vless-tls": "VLESS TLS",
+        "vless-tls-ws": "VLESS TLS WebSocket",
+        "vless-tls-grpc": "VLESS TLS gRPC",
+        "vless-tls-httpupgrade": "VLESS TLS HTTPUpgrade",
+        "vmess-tls": "VMess TLS",
+        "vmess-tls-ws": "VMess TLS WebSocket",
+        "vmess-tls-grpc": "VMess TLS gRPC",
+        "vmess-tls-httpupgrade": "VMess TLS HTTPUpgrade",
         "vless-vision": "VLESS TLS with XTLS Vision",
         "vless-reality": "VLESS REALITY",
         "vless-reality-vision": "VLESS REALITY with XTLS Vision",
@@ -40,7 +47,7 @@ cases = {
         "tuic": "TUIC",
     }
 }
-prohibitions = {"TestTLSLab/" + code for code in ("wrong-password", "wrong-host", "vless-wrong-key")}
+prohibitions = {"TestTLSLab/" + code for code in ("wrong-password", "wrong-host", "vless-wrong-key", "vless-wrong-user", "vmess-wrong-user")}
 env = dict(os.environ, TUNVEXA_TEST_CORE=str(out / "tunvexa-core"), TUNVEXA_TEST_SERVER=str(out / "lab-server"))
 proc = subprocess.run(["go", "test", "-json", "-count=1", "-race", "-run", "^(TestDataPlane|TestTLSLab)$",
                        "./internal/engine"], env=env, capture_output=True, text=True)

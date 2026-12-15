@@ -7,6 +7,7 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/base64"
+	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"io"
@@ -27,8 +28,8 @@ import (
 // Only the isolated test child trusts the test CA. The normal launcher
 // deliberately does not inherit SSL_CERT_FILE from the calling environment.
 func TestTLSLab(t *testing.T) {
-	path := os.Getenv("TUNVEXA_TEST_CORE")
-	if path == "" {
+	corePath := os.Getenv("TUNVEXA_TEST_CORE")
+	if corePath == "" {
 		t.Skip("locked core required")
 	}
 	var requests atomic.Int32
@@ -53,7 +54,13 @@ func TestTLSLab(t *testing.T) {
 	handshake.EnableHTTP2 = true
 	handshake.StartTLS()
 	defer handshake.Close()
-	for _, scheme := range []string{"vless-tls", "vless-vision", "vless-reality", "vless-reality-vision", "vless-wrong-key", "trojan", "trojan-ws", "trojan-grpc", "trojan-httpupgrade", "anytls", "https", "hysteria2", "tuic", "wrong-password", "wrong-host"} {
+	for _, scheme := range []string{
+		"vless-tls", "vless-tls-ws", "vless-tls-grpc", "vless-tls-httpupgrade",
+		"vless-vision", "vless-reality", "vless-reality-vision",
+		"vmess-tls", "vmess-tls-ws", "vmess-tls-grpc", "vmess-tls-httpupgrade",
+		"trojan", "trojan-ws", "trojan-grpc", "trojan-httpupgrade", "anytls", "https", "hysteria2", "tuic",
+		"wrong-password", "wrong-host", "vless-wrong-key", "vless-wrong-user", "vmess-wrong-user",
+	} {
 		t.Run(scheme, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
@@ -62,7 +69,8 @@ func TestTLSLab(t *testing.T) {
 			user := map[string]string{"password": password}
 			auth := password
 			protocol := scheme
-			negative := scheme == "vless-wrong-key" || scheme == "wrong-password" || scheme == "wrong-host"
+			wrongUser := strings.HasSuffix(scheme, "-wrong-user")
+			negative := wrongUser || scheme == "vless-wrong-key" || scheme == "wrong-password" || scheme == "wrong-host"
 			sni := "example.com"
 			switch scheme {
 			case "https":
@@ -83,26 +91,33 @@ func TestTLSLab(t *testing.T) {
 			}
 			in := map[string]any{"type": protocol, "listen": "127.0.0.1", "listen_port": port, "users": []any{user}, "tls": map[string]any{"enabled": true, "certificate": string(cert), "key": string(keyPEM)}}
 			query := "sni=" + sni
-			if strings.HasPrefix(scheme, "trojan-") {
-				transport := strings.TrimPrefix(scheme, "trojan-")
-				scheme = "trojan"
-				protocol = "trojan"
-				in["type"] = "trojan"
-				query += "&type=" + transport
-				if transport == "grpc" {
-					query += "&serviceName=lab"
-					in["transport"] = map[string]string{"type": transport, "service_name": "lab"}
-				} else {
-					query += "&path=%2Flab"
-					in["transport"] = map[string]string{"type": transport, "path": "/lab"}
+			network, path := "tcp", ""
+			for _, transport := range []string{"ws", "grpc", "httpupgrade"} {
+				if prefix, ok := strings.CutSuffix(scheme, "-"+transport); ok {
+					scheme, network = prefix, transport
+					in["type"] = prefix
+					query += "&type=" + transport
+					if transport == "grpc" {
+						path = "lab"
+						query += "&serviceName=lab"
+						in["transport"] = map[string]string{"type": transport, "service_name": path}
+					} else {
+						path = "/lab"
+						query += "&path=%2Flab"
+						in["transport"] = map[string]string{"type": transport, "path": path}
+					}
+					break
 				}
 			}
-			if strings.HasPrefix(scheme, "vless-") {
+			if strings.HasPrefix(scheme, "vless-") || strings.HasPrefix(scheme, "vmess-") {
 				kind := scheme
-				scheme = "vless"
+				scheme, _, _ = strings.Cut(kind, "-")
 				auth = "00000000-0000-4000-8000-000000000001"
 				user = map[string]string{"uuid": auth}
-				in["type"], in["users"] = "vless", []any{user}
+				in["type"], in["users"] = scheme, []any{user}
+				if wrongUser {
+					auth = "00000000-0000-4000-8000-000000000002"
+				}
 				if strings.Contains(kind, "reality") || kind == "vless-wrong-key" {
 					// Both handshake and origin servers are local and separately owned.
 					private, e := ecdh.X25519().GenerateKey(rand.Reader)
@@ -143,16 +158,30 @@ func TestTLSLab(t *testing.T) {
 			defer func() { cancel(); _ = remote.Wait() }()
 
 			uri := fmt.Sprintf("%s://%s@127.0.0.1:%d?%s", scheme, auth, port, query)
+			if scheme == "vmess" {
+				mode := "none"
+				if network == "grpc" {
+					mode = "gun"
+				}
+				body, err := json.Marshal(map[string]any{
+					"v": 2, "add": "127.0.0.1", "port": port, "id": auth, "aid": 0, "scy": "auto",
+					"net": network, "type": mode, "path": path, "tls": "tls", "sni": sni, "insecure": "0",
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				uri = "vmess://" + base64.StdEncoding.EncodeToString(body)
+			}
 			entries, e := profiles.Parse([]byte(uri))
 			if e != nil {
 				t.Fatal(e)
 			}
-			spec := Spec{Core: path, Ports: Ports{SOCKS: free(t), HTTP: free(t)}, Probe: origin.URL, roots: roots, Out: entries[0].Out}
+			spec := Spec{Core: corePath, Ports: Ports{SOCKS: free(t), HTTP: free(t)}, Probe: origin.URL, roots: roots, Out: entries[0].Out}
 			request, e := spec.config()
 			if e != nil {
 				t.Fatal(e)
 			}
-			f, e := openCore(path)
+			f, e := openCore(corePath)
 			if e != nil {
 				t.Fatal(e)
 			}
@@ -184,7 +213,7 @@ func TestTLSLab(t *testing.T) {
 			} else if e != nil || delta != 2 {
 				t.Fatal("expected two HTTPS requests", delta, e)
 			} else {
-				if protocol != "http" {
+				if spec.Out.Type != "http" {
 					t.Run("udp4", func(t *testing.T) { udpRoundTrip(t, spec.Ports.SOCKS, false) })
 					t.Run("udp6", func(t *testing.T) { udpRoundTrip(t, spec.Ports.SOCKS, true) })
 				}
