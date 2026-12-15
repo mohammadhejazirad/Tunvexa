@@ -137,3 +137,10 @@ rpm-test: package
 msi: package
 	python3 scripts/msi.py "$(OUT)"
 	cd "$(OUT)/msi" && sha256sum --check SHA256SUMS
+
+.PHONY: network-vm
+network-vm: build
+	test -n "$(LAB_KERNEL)"
+	sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"
+	CGO_ENABLED=0 go test -c -o "$(OUT)/network.test" ./internal/network
+	python3 scripts/network-vm.py "$(OUT)" "$(LAB_KERNEL)"

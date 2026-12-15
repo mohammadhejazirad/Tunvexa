@@ -287,9 +287,10 @@ def wireguard(out, ns, root):
 
 
 def run(out, root, children):
-    assert os.geteuid() and os.readlink(NS) != os.environ["TVX_OUTSIDE"]
-    assert os.readlink("/proc/self/ns/mnt") != os.environ["TVX_MOUNT"]
-    assert socket.if_nameindex() == [(1, "lo")]
+    if (not __debug__ or not os.geteuid() or os.readlink(NS) == os.environ["TVX_OUTSIDE"]
+            or os.readlink("/proc/self/ns/mnt") == os.environ["TVX_MOUNT"]
+            or socket.if_nameindex() != [(1, "lo")]):
+        raise RuntimeError("Run with assertions in a fresh, unprivileged lab namespace")
     os.chdir(root)
     os.umask(0o077)
 
@@ -468,6 +469,18 @@ def run(out, root, children):
                     heartbeat(session)
                     ctl.send(b"C")
                     assert ctl.recv(1) == b"V"
+                    if trial == "full" and attempt == 0 and os.environ.get("TVX_VM_SLEEP") == "1":
+                        # Only PID 1 of the detached guest can initiate sleep.
+                        # This process has no access to the power controls.
+                        assert "tvxlab=network" in Path("/proc/cmdline").read_text()
+                        Path("/run/tvx/suspend").touch(exist_ok=False)
+                        until(lambda: Path("/run/tvx/resumed").is_file())
+                        heartbeat(session)
+                        stop(ssh())
+                        verify(root)
+                        ctl.send(b"C")
+                        assert ctl.recv(1) == b"V"
+                        print("PASS guest resumed, SSH continuity, fresh login, UDP, DNS and HTTPS", flush=True)
                     core.kill()
                     core.wait(timeout=4)
                     assert core.returncode == -signal.SIGKILL
