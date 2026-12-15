@@ -14,6 +14,7 @@ The [dashboard capture](dashboard.png) shows an empty, locked 110×30 terminal w
 | Profiles | v | Open the listeners briefly for a two-path HTTPS test |
 | Profiles | a, n, y | Add a masked URI, rename or clone to an independent local record |
 | Profiles | f, *, s | Toggle a favorite, show only favorites or cycle the sort order |
+| Profiles in daemon mode | m | Review a [service-approved tunnel](tui-design.md#review-a-tunnel) for an eligible profile while disconnected |
 | Profiles | /, b, g | Search metadata, toggle a tag or replace the local profile's group |
 | Subscriptions | a, p | Add using direct HTTPS or an existing verified local proxy |
 | Subscriptions | v, r | Preview changes or commit a refresh using the saved route |

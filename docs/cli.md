@@ -113,7 +113,7 @@ See [user installation](installation.md) for install, repair and uninstall and [
 
 ### Approved tunnel in the detached Linux guest
 
-The packaged user installation alone cannot apply network policy. In the [systemd guest](network-recovery.md#daemon-controlled-tunnel) the separately configured service can offer one approved TCP/TLS profile shape. The CLI checks the live SSH tuple. Use the service dry run to inspect scope, MTU, confirmation time and the plan identifier. A new dry run is required if the policy, network snapshot or SSH socket changes.
+The packaged user installation alone cannot apply network policy. In the [systemd guest](network-recovery.md#daemon-controlled-tunnel) the separately configured service can offer one approved endpoint, carrier and protocol from the tested matrix. The CLI checks the live SSH tuple. Use the service dry run to inspect scope, MTU, confirmation time and the plan identifier. A new dry run is required if the selected profile, credentials, policy, network snapshot or SSH socket changes.
 
 ```sh
 tunvexa connect "$id" --mode tunnel --daemon --dry-run --json

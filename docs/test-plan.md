@@ -19,8 +19,8 @@ A checked item represents a narrow development result. Every gate remains open u
 
 ## G2 — Data plane
 
-- [x] Transfer HTTPS requests through both local listeners and 26 upstream variants in the Linux IPv4 loopback lab. Verify 22 cases of UDP echo and 24 cases with an IPv6 origin. Include VLESS TLS and REALITY with and without Vision. Reject a wrong key, wrong credentials and certificate names. Stop the upstream and check that traffic fails.
-- [x] Require exact random 32 KiB HTTPS echoes over both listeners in all 26 cases. Repeat with the same ports on fresh workers. Validate optional Xray XHTTP over TLS and HTTP/2 including rejection and reconnection.
+- [x] Transfer HTTPS requests through both local listeners and 33 upstream variants in the Linux IPv4 loopback lab. Verify 29 UDP echoes per IP family, 32 peer-only hostname resolutions and 31 cases with an IPv6 origin. Include VLESS TLS and REALITY with and without Vision. Reject a wrong key, wrong VLESS and VMess UUIDs, wrong credentials and certificate names. Stop the upstream and check that traffic fails.
+- [x] Require exact random 32 KiB HTTPS echoes over both listeners in all 33 cases. Repeat with the same ports on fresh workers. Validate optional Xray XHTTP over TLS and HTTP/2 including rejection and reconnection.
 - [x] Verify two native WireGuard sessions with a preshared key, counters, IPv4, IPv6, UDP and DNS.
 - [ ] Resolve or explicitly scope the intermittent stock sing-box Trojan HTTPUpgrade short read. Record both stock and patched lab peer results.
 - [ ] Test all mandatory combinations with IPv6, UDP, DNS location, certificate chains, additional REALITY and XTLS combinations, transport-specific options, endpoint changes, latency distributions and throughput. Exercise WireGuard egress where claimed and Xray-specific configurations.
@@ -41,7 +41,8 @@ A checked item represents a narrow development result. Every gate remains open u
 - [x] Restrict the standalone watchdog to CAP_NET_ADMIN. Test PID, UID, stale confirmation, additional descriptors, competing workspace, retained TUN, SIGTERM, short guest sleep and expiry during longer sleep.
 - [x] Use the real CLI and systemd socket to recover an interrupted signed lease in KVM. Verify both SSH logins and idempotence. Deny another UID even with group access.
 - [x] Exercise opt-in supervised restart, refusal of failed authorization, retry exhaustion and periodic renewal for full VLESS and split VMess under the isolated coordinator.
-- [x] Negotiate an approved policy over the systemd socket in KVM. Use the installed CLI and real daemon for VLESS full and VMess split over TLS. Reject a changed MTU or resolver and a missing fresh management stream. Check real counters, renewal, worker restart, guard death, recovery and daemon death.
+- [x] Negotiate an approved policy over the systemd socket in KVM. Use the installed CLI and real daemon for 17 [managed configurations](network-recovery.md#daemon-controlled-tunnel) including split VMess over TLS under the user unit. Reject a changed MTU, resolver or credential and a missing fresh management stream. Block a second UID at the peer during full and split leases. Check real counters, renewal, worker restart, guard death, recovery and daemon death.
+- [x] In KVM, kill the primary SSH client while a second login remains live, verify rollback, and refuse the old plan after login replacement. Kill daemon and guard together, check worker death and retained protection, then recover twice.
 - [ ] Test least-privilege service installation, driver identity, default owner exclusivity, full and split policies, IPv4/IPv6, MTU, endpoint exclusion, management route discovery, DNS, firewall and leak read-back.
 - [ ] Confirm an independent rollback watchdog and owner-aware recovery across SSH loss, stale generation, concurrent changes, crash, suspend, reboot, interface change and failed reconnect. Use disposable VMs with out-of-band consoles. Never test route replacement on an unmanaged remote host.
 
@@ -56,6 +57,8 @@ A checked item represents a narrow development result. Every gate remains open u
 
 - [x] Exercise four terminal sizes, ASCII, no color, masked text fields, search, byte meters, redraw after resize, keyboard cancellation and real renderer handoff with terminal restoration. Test theme switching, oversized masked inputs, search, explicit deletion and relocking in the model.
 - [x] Exercise user installation through the real wizard at all four sizes and verify the installed worker. Test command search, preference changes and additional dashboard pages.
+- [x] Review and cancel a managed plan in an installed Linux PTY, activate it with fresh SSH proof and verify tunnel traffic after UI SIGKILL.
+- [x] Unlock encrypted lists of 100 and 10,000 records. Verify last-record search through the real PTY and measure navigation latency, retained RSS and peak RSS.
 - [ ] Verify native SSH, macOS and Windows terminals, themes, contrast, long inputs, first-run flow, permission prompts, service operations, diagnostics and recovery. Confirm keyboard usability of every implemented action.
 
 ## G7 — Install and upgrade
@@ -63,7 +66,7 @@ A checked item represents a narrow development result. Every gate remains open u
 - [x] Build an internal Linux amd64 archive and verify the worker after extracting it.
 - [x] Install, repair, start and remove a private Linux user deployment. Verify offline Xray import and removal. Boot a guest twice with a private disk, start the installed daemon manually after reboot and check vault retention.
 - [x] Exercise amd64 DEB and RPM install, revision upgrade, reinstall and removal using temporary roots. Validate both AppImage and MSI payloads and execute the amd64 AppImage verifier with extraction.
-- [x] Verify pacman in a temporary root and apk in an isolated Alpine minirootfs VM with disposable lab signatures. Exercise upgrade, reinstall, removal, rejected unsigned or altered packages and installed Alpine proxy data tests.
+- [x] Verify pacman in a temporary root and apk in an isolated Alpine minirootfs VM with disposable lab signatures. Exercise upgrade, reinstall, removal, rejected unsigned or altered packages and installed Alpine proxy data tests. Verify encrypted vault retention on Alpine 7.3.9-0-virt and Ubuntu 7.0.0-48-generic guest kernels.
 - [x] Run the installed user unit in a systemd guest, enable it explicitly, reboot, check permissions, verify automatic and manual restart, stop, disable and remove it.
 - [x] Run the APK user service in a real OpenRC user runlevel. Check restart after SIGKILL, explicit restart, shutdown, disable and removal.
 - [ ] Exercise signed offline bundles, archive attacks, downgrade and replay controls, native package installation, reinstall, upgrade, rollback, migration, repair, uninstall, purge and preservation of secrets. Include service managers, no-init Linux, FUSE fallback and all six target architectures.
@@ -71,12 +74,12 @@ A checked item represents a narrow development result. Every gate remains open u
 ## G8 — Security and durability
 
 - [x] Run Go race tests, parser and local control fuzz smoke, vault tampering, lock conflicts, permission and symlink checks, CLI redaction, worker pin rejection and Go vulnerability scans.
-- [x] Fuzz WireGuard and OpenVPN parsers, scan Git history and check Go vulnerabilities in a separately built and verified Xray module and binary.
+- [x] Fuzz WireGuard, OpenVPN, AnyConnect, SSH management, managed start requests and subscription URL policy, scan Git history and check Go vulnerabilities in a separately built and verified Xray module and binary.
 - [x] Check the Go modules and standard library of all six pairs and separate Xray and helper binaries with offline OSV data. Require a known-advisory control and complete version coverage.
 - [ ] Extend fuzzing to remaining parsers and IPC lifecycle, cross-account authentication, privileged operations, crash artifacts, archive processing, dependency provenance, OS and external engine advisories, bounded redacted logging and opt-in support bundles. Measure resource limits and a continuous 24-hour soak with changing networks.
 
 ## G9 — Release
 
 - [x] Cross-compile both binaries for six combinations. Compare repeated local Linux builds and generate the Linux amd64 component inventory and notices.
-- [x] Validate 18 internal packages and the separate Linux amd64 Xray archive. Compare repeat hashes for the 14 archive and Linux package outputs built by make package. Check workflow syntax locally.
+- [x] Match inventory entries against local files, SHA-256 and byte budgets. Reject missing, duplicate and tampered entries. Validate 18 internal packages and the separate Linux amd64 Xray archive. Compare repeat hashes for the 14 archive and Linux package outputs built by make package. Check workflow syntax locally.
 - [ ] Run protected CI, branch checks, native tests, all package formats and final size gates, performance baselines, signing, notarization, attestations, source fulfillment and rollback. Validate release idempotency, failure cleanup and immutable checksums. No public tags or publications before authorization.

@@ -1,6 +1,6 @@
 # Compatibility register
 
-Reviewed 2026-12-15. All targets remain blocked for production. A PASS applies only to the named test and build. [Protocol evidence](protocol-matrix.md) lists the exact engines and modes. [Reproduction and hashes](release-evidence.md) and [package checks](packaging.md) describe the method and limitations. No minimum OS version has been established.
+Reviewed 2026-12-16. All targets remain blocked for production. A PASS applies only to the named test and build. [Protocol evidence](protocol-matrix.md) lists the exact engines and modes. [Reproduction and hashes](release-evidence.md) and [package checks](packaging.md) describe the method and limitations. No minimum OS version has been established.
 
 | Target | amd64 native | arm64 native | Evidence and limitations |
 |---|---|---|---|
@@ -14,7 +14,7 @@ Reviewed 2026-12-15. All targets remain blocked for production. A PASS applies o
 | openSUSE | NOT RUN | NOT RUN | RPM integration unverified. |
 | Arch Linux rolling | NOT RUN | NOT RUN | A temporary root on Ubuntu tested pacman operations. |
 | Manjaro | NOT RUN | NOT RUN | Native repository and system integration unverified. |
-| Alpine Linux 3.25.0 minirootfs | PASS, limited guest | NOT RUN | APK install, upgrade, reinstall and purge, 26 loopback proxy cases on musl userspace in KVM with Ubuntu kernel 7.0.0-48-generic. OpenRC 0.64.3 user runlevel and supervised restart passed. Alpine kernel and installed tunnel untested. |
+| Alpine Linux 3.25.0 minirootfs | PASS, limited guest | NOT RUN | APK install, upgrade, reinstall and purge, 33 loopback proxy cases on musl userspace in KVM with Alpine 7.3.9-0-virt and Ubuntu 7.0.0-48-generic kernels. The encrypted vault survived removal. OpenRC 0.64.3 user runlevel and supervised restart passed. Full distribution boot and installed tunnel untested. |
 | Linux Mint | NOT RUN | NOT RUN | Desktop settings and network manager unverified. |
 | NixOS | NOT RUN | NOT RUN | Fixed executable paths and service integration need adaptation. |
 | Windows 11 | NOT RUN | NOT RUN | ZIP and MSI built. Requires native ACLs, named pipe, service, network APIs and signed drivers. |

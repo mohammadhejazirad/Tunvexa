@@ -53,6 +53,12 @@ The [Alpine v3.25 release directory](https://dl-cdn.alpinelinux.org/alpine/v3.25
 
 Ubuntu resolute packages pacman-package-manager 7.1.0-1build1 and libalpm16 16.0.0-1build1 matched local apt metadata SHA-256 `dea524f9b36abc62fd93c3b797d722fe43e4b170572168bb911c2df6832d96b6` and `73610d620c18d4b2dc8e07c925b43ac2d580a9f2246321d6f0bd5e03a518dd51`. They were extracted to a private directory for package checks only. Test signatures are temporary and do not authenticate any public release.
 
+## Alpine virtual kernel
+
+The [Alpine v3.25 x86_64 main repository](https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/) supplied linux-virt-7.3.9-r0.apk on 2026-12-16, build commit `2d07ba48bf5c9436a4dec53ea5cd9b8cbab4c859`, GPL-2.0-only. APKINDEX.tar.gz had SHA-256 `334a982cd7ecb18cf53021f63256ac129bbd99bc509fb69d178867ab628fc902`. The index and APK control signatures verified with OpenSSL using Alpine's RSA key ending in 6165ee59 from the authenticated minirootfs. The index control checksum, package size and signed SHA-256 data hash matched. The complete APK was 44,328,298 bytes with SHA-256 `e773b4a1143447d6df88c716e9e4cc54c96edba3c7eb622849bdb5d88dcc8310`.
+
+The [guest builder](../scripts/linux-package-test.py) checks this digest before reading any archive entries. It selects boot/vmlinuz-virt (SHA-256 `e0d2b6564c86a6979191387635e362b980ae948046dc0e4c85112064245adea2`) and the five matching virtio_blk, crc16, mbcache, jbd2 and ext4 modules required by the temporary package cache disk. Only the disposable guest loads the modules. None of these inputs is part of the Tunvexa distribution.
+
 ## OpenRC user services
 
 On 2026-12-15 the [Alpine v3.25 main x86_64 repository](https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/) supplied the packages below. The signed APKINDEX.tar.gz had SHA-256 `427f1acceff22371354c28f4363dc16cec93415e1e05a6af568846f6143d2522`. OpenSSL verified the Alpine RSA signatures on the index and each APK control member with the public key in the previously authenticated minirootfs. The guest's apk-tools verified the four installed inputs and ran entirely offline. [The test](../scripts/linux-package-test.py) pins each input by SHA-256. These packages stay outside the Tunvexa artifacts.
@@ -73,3 +79,9 @@ The proxy interoperability test against the unmodified [sing-box 1.14.9 Trojan s
 For controlled comparison, [lab-peer.py](../tools/core/lab-peer.py) verifies the Go modules and pins the exact source SHA-256 `6ffe5d2408d4b391b2e625de0777debecbd02c1a01c1b079f46c18fcac114edf`. It copies the GPL-3.0-or-later module into a temporary build workspace, imports io and changes the single header read in transport/trojan/service.go to io.ReadFull. This still requires all 56 bytes and the original authentication checks. Only the disposable reference peer carries this change. Its version is 1.14.9-lab and its SHA-256 is `916428eb40cb11f5eec2b04ae8e0922c8286a80fb8f6dc3590750e3f1073dc03`. The lab has no fallback server. This change is unsuitable for general inbound deployment without a separate review of timeouts and fallback behavior.
 
 Use `make trojan-stock` to repeat the test with the original peer (`3ff581e904df6c36f2fa55669fb0fe48a8c8f19f3e88e926081bd6e944f8fa8e`) and `make trojan-repeat TROJAN_RUNS=500` to exercise the corrected peer. Both commands return failure on any missed transfer. Neither peer is distributed. The local worker and module cache are unchanged.
+
+The expanded 33-variant suite now includes remote name and dual-stack UDP checks. The [reservation helper](../internal/engine/ports_test.go) holds distinct TCP and UDP sockets until handing the ports to each child. Separate loopback namespaces were used for the final 350 stock and 500 patched trials. See [all outcomes](release-evidence.md#failed-trials-and-limits). A brief race between closing a reservation and a child binding the port remains possible.
+
+## VMess v2 format review
+
+Inspected [VmessFmt.cs](https://github.com/2dust/v2rayN/blob/1883178b5f1e222b6c6db2782e7a3d989b7cc18f/v2rayN/ServiceLib/Handler/Fmt/VmessFmt.cs) at v2rayN commit 1883178b5f1e222b6c6db2782e7a3d989b7cc18f, GPL-3.0, file SHA-256 `58db7545ae2f6402f2ed9d83d2998b3a3b389de9d8a207af6bc0d3d0051618ad`. The [Go parser](../internal/profiles/parse.go) and round-trip tests were written independently. No upstream source was copied. Changing the shared parser required a clean worker rebuild, repeat comparison and explicit pin refresh.
