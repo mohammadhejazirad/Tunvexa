@@ -1,0 +1,84 @@
+"""Produce a credential-free matrix from named Go subtest completion events."""
+import json
+import os
+from pathlib import Path
+import platform
+import subprocess
+import sys
+import hashlib
+
+out = Path(sys.argv[1]).absolute()
+cases = {
+    "TestDataPlane": {
+        "shadowsocks": "Shadowsocks AES-256-GCM",
+        "ss2022": "SS2022 BLAKE3 AES-128-GCM",
+        "socks4": "SOCKS4",
+        "socks4a": "SOCKS4a",
+        "socks5": "SOCKS5 with authentication",
+        "http": "HTTP CONNECT with authentication",
+        "vmess": "VMess TCP",
+        "vmess-ws": "VMess WebSocket",
+        "vmess-grpc": "VMess gRPC",
+        "vmess-httpupgrade": "VMess HTTPUpgrade",
+        "vless": "VLESS TCP",
+        "vless-ws": "VLESS WebSocket",
+        "vless-grpc": "VLESS gRPC",
+        "vless-httpupgrade": "VLESS HTTPUpgrade",
+    },
+    "TestTLSLab": {
+        "vless-tls": "VLESS TLS",
+        "vless-vision": "VLESS TLS with XTLS Vision",
+        "vless-reality": "VLESS REALITY",
+        "vless-reality-vision": "VLESS REALITY with XTLS Vision",
+        "trojan": "Trojan TLS",
+        "trojan-ws": "Trojan TLS WebSocket",
+        "trojan-grpc": "Trojan TLS gRPC",
+        "trojan-httpupgrade": "Trojan TLS HTTPUpgrade",
+        "anytls": "AnyTLS",
+        "https": "HTTPS CONNECT with authentication",
+        "hysteria2": "Hysteria2",
+        "tuic": "TUIC",
+    }
+}
+prohibitions = {"TestTLSLab/" + code for code in ("wrong-password", "wrong-host", "vless-wrong-key")}
+env = dict(os.environ, TUNVEXA_TEST_CORE=str(out / "tunvexa-core"), TUNVEXA_TEST_SERVER=str(out / "lab-server"))
+proc = subprocess.run(["go", "test", "-json", "-count=1", "-race", "-run", "^(TestDataPlane|TestTLSLab)$",
+                       "./internal/engine"], env=env, capture_output=True, text=True)
+results = {}
+for line in proc.stdout.splitlines():
+    event = json.loads(line)
+    if "Test" in event and event["Action"] in ("pass", "fail", "skip"):
+        results[event["Test"]] = {"pass": "PASS", "fail": "FAIL", "skip": "NOT RUN"}[event["Action"]]
+expected = set(prohibitions)
+rows = []
+for suite, entries in cases.items():
+    expected.add(suite)
+    for code, label in entries.items():
+        name = f"{suite}/{code}"
+        expected.add(name)
+        if code not in {"socks4", "socks4a"}:
+            expected.add(name + "/ipv6-origin")
+            if code not in {"http", "https"}:
+                expected.add(name + "/udp4")
+        states = [results.get(name + tail, "NOT RUN") for tail in ("", "/udp4", "/ipv6-origin")]
+        rows.append(f"| {label} | `{name}` | " + " | ".join(states) + " |")
+
+digest = hashlib.sha256((out / "tunvexa-core").read_bytes()).hexdigest()
+report = [
+    "# Local protocol results",
+    "",
+    f"Host {platform.system()} {platform.release()} {platform.machine()}. Worker SHA-256 `{digest}`.",
+    "",
+    "Generated from Go test events by `make matrix`. For scope and limitations see [the protocol notes](protocol-matrix.md).",
+    "",
+    "| Outbound | Subtest | HTTPS to IPv4 | UDP over IPv4 | HTTPS to IPv6 |",
+    "|---|---|---|---|---|",
+    *rows, "",
+    "## Rejection tests", "",
+    *[f"- `{test}` {results.get(test, 'NOT RUN')}" for test in sorted(prohibitions)],
+]
+(out / "protocol-results.md").write_text("\n".join(report) + "\n")
+if proc.returncode or expected != set(results) or any(v != "PASS" for v in results.values()):
+    sys.exit("Incomplete or failed protocol cases. Inspect protocol-results.md and rerun make integration.")
+print(f"Verified {len(rows)} IPv4, {sum(k.endswith('/udp4') for k in results)} UDP, "
+      f"{sum(k.endswith('/ipv6-origin') for k in results)} IPv6 origin and {len(prohibitions)} rejection cases")

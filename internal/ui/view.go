@@ -1,0 +1,323 @@
+package ui
+
+import (
+	"fmt"
+	"strings"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
+	"tunvexa/internal/engine"
+)
+
+const (
+	midnight = "#0B1425"
+	surface  = "#121F33"
+	border   = "#2D4058"
+	mint     = "#24DCC2"
+	indigo   = "#818CF8"
+	text     = "#F1F5F9"
+	muted    = "#94A3B8"
+	warning  = "#FBBF24"
+)
+
+var lightColors = map[string]string{
+	midnight: "#F3F7FC", surface: "#FFFFFF", border: "#63748A", mint: "#006F64",
+	indigo: "#4844AE", text: "#10243B", muted: "#465D74", warning: "#944800", "#163F42": "#DBF7F1",
+}
+
+func (m *model) paint(s, fg, bg string, bold bool) string {
+	if m.mono {
+		return s
+	}
+	switch m.theme {
+	case "light":
+		fg, bg = lightColors[fg], lightColors[bg]
+	case "native":
+		return lipgloss.NewStyle().Bold(bold).Render(s)
+	}
+	return lipgloss.NewStyle().Foreground(lipgloss.Color(fg)).Background(lipgloss.Color(bg)).Bold(bold).Render(s)
+}
+func (m *model) plain(s string) string {
+	if !m.ascii {
+		return s
+	}
+	return strings.Map(func(r rune) rune {
+		if r > 127 {
+			return '?'
+		}
+		return r
+	}, s)
+}
+func fit(s string, n int) string {
+	s = ansi.Truncate(s, n, "")
+	return s + strings.Repeat(" ", max(0, n-ansi.StringWidth(s)))
+}
+func (m *model) panel(title string, body []string, w, h int) []string {
+	edge, v, tl, tr, bl, br := "─", "│", "╭", "╮", "╰", "╯"
+	if m.ascii {
+		edge, v, tl, tr, bl, br = "-", "|", "+", "+", "+", "+"
+	}
+	line := func(s string) string { return m.paint(s, border, midnight, false) }
+	out := []string{line(tl+edge) + m.paint(" "+title+" ", muted, surface, true) + line(strings.Repeat(edge, max(0, w-len(title)-5))+tr)}
+	for i := 0; i < h-2; i++ {
+		s := ""
+		if i < len(body) {
+			s = body[i]
+		}
+		out = append(out, line(v)+m.paint(" "+fit(s, w-4)+" ", text, surface, false)+line(v))
+	}
+	return append(out, line(bl+strings.Repeat(edge, w-2)+br))
+}
+func (m *model) menu(w, h int) []string {
+	var rows []string
+	for i, page := range pages {
+		name := fmt.Sprintf("  %02d   %s", i+1, page)
+		if i == m.page {
+			name = m.paint(fit(">"+name[1:], w-4), mint, "#163F42", true)
+		}
+		rows = append(rows, name, "")
+	}
+
+	for len(rows) < h-5 {
+		rows = append(rows, "")
+	}
+	vault := "Vault unlocked"
+	if m.locked {
+		vault = "Vault locked"
+	}
+	rows = append(rows, m.paint(vault, indigo, surface, true), "Local workspace")
+	return m.panel("WORKSPACE", rows, w, h)
+}
+
+func (m *model) content(w, h int) []string {
+	var rows []string
+	title := strings.ToUpper(pages[m.page])
+	if m.field != "" {
+		view := m.input.View()
+		if m.mono || m.theme == "native" {
+			view = ansi.Strip(view)
+		}
+		summary := ""
+		if m.field == removeProfile {
+			summary = "Profile / " + m.plain(m.items()[m.row].Label)
+		}
+		if m.field == removeSource {
+			sub := m.list.Subscriptions[m.row]
+			n := 0
+			for _, p := range m.list.Profiles {
+				if p.Source == sub.ID {
+					n++
+				}
+			}
+			summary = fmt.Sprintf("%d profiles / %s", n, m.plain(sub.Name))
+		}
+		if m.field == testProbe {
+			summary = "Opens both listeners briefly. Use your own endpoint."
+		}
+		if m.field == subURL || m.field == proxyURL {
+			summary = "Only submit an HTTPS subscription you trust."
+		}
+		return m.panel("INPUT", []string{"", m.field, summary, "", view, "", "Enter  Submit     Esc  Cancel"}, w, h)
+	}
+	switch m.page {
+	case 0:
+		phase := m.state.Phase
+		active := phase == "Connected"
+		color := muted
+		if active {
+			color = mint
+		} else if phase != "Disconnected" {
+			color = warning
+		}
+		rows = []string{m.paint(strings.ToUpper(phase), color, surface, true) + "   /   PROXY MODE"}
+		if active {
+			rows = append(rows, "Proxy connected - apps must use proxy")
+			for _, p := range m.list.Profiles {
+				if p.ID == m.state.ID {
+					rows = append(rows, m.plain(p.Label)+" / "+strings.ToUpper(p.Protocol))
+					break
+				}
+			}
+			rows = append(rows, fmt.Sprintf("Dual HTTPS check  %d ms   %s UTC", m.state.ProbeMS, m.state.Verified.Format("15:04:05")))
+			if !m.state.ConnectedAt.IsZero() {
+				rows = append(rows, "sing-box "+engine.Version+"   /   Uptime "+time.Since(m.state.ConnectedAt).Truncate(time.Second).String())
+			}
+		} else if m.locked {
+			rows = append(rows, "", "Welcome to Tunvexa.", "Press u to create or unlock your vault.")
+		} else {
+			rows = append(rows, "", fmt.Sprintf("%d profiles    %d subscriptions", len(m.list.Profiles), len(m.list.Subscriptions)), "Open Profiles to select an endpoint.")
+		}
+		ports := m.runtime.Ports
+		label := "CONFIGURED PORTS"
+		if active {
+			ports = m.state.Ports
+			label = "LOCAL ENDPOINTS"
+		}
+		endpoints := []string{fmt.Sprintf("SOCKS5    127.0.0.1:%d", ports.SOCKS), fmt.Sprintf("HTTP      127.0.0.1:%d", ports.HTTP)}
+		scope := []string{"No route or DNS changes.", "Apps must use the proxy."}
+		if w >= 68 && h >= 19 {
+			top := m.panel("SESSION", rows, w, 7)
+			left := m.panel(label, endpoints, w/2-1, 5)
+			right := m.panel("SCOPE", scope, w-w/2, 5)
+			for i := range left {
+				top = append(top, left[i]+" "+right[i])
+			}
+			actions := []string{"1 Dashboard     2 Profiles     3 Subscriptions     d Doctor", "i Import file   / Search       ? Keyboard help"}
+			if m.locked {
+				actions = []string{"u Create or unlock vault      d Local checks and setup", "? Keyboard help"}
+			}
+			if m.session {
+				actions = []string{"c Disconnect this foreground session"}
+			}
+			if active && m.state.Traffic != nil {
+				return append(top, m.traffic(w, h-12)...)
+			}
+			return append(top, m.panel("QUICK ACTIONS", actions, w, h-12)...)
+		}
+		if len(rows) >= 5 {
+			rows = append(rows, m.paint(label, indigo, surface, true))
+		} else {
+			rows = append(rows, "", m.paint(label, indigo, surface, true))
+		}
+		rows = append(rows, endpoints...)
+		if h >= 13 {
+			if active && m.state.Traffic != nil {
+				rows = append(rows, fmt.Sprintf("Down %d B    Up %d B", m.state.Traffic.Download, m.state.Traffic.Upload))
+			} else {
+				rows = append(rows, "", scope[1])
+			}
+		}
+	case 1, 2:
+		if m.locked {
+			rows = []string{"Press u to unlock your vault."}
+			break
+		}
+		count := max(1, h-6)
+		start := (m.row / count) * count
+		if m.page == 1 {
+			entries := m.items()
+			order := m.sort
+			if order == "" {
+				order = "saved"
+			}
+			if m.favorites {
+				order += " *"
+			}
+			rows = append(rows, fmt.Sprintf("%d entries    s Sort / %s     * Favorites", len(entries), order),
+				"a URI   i File   / Search   f Star   n Rename   v Test",
+				"g Group   b Tag   y Clone   x Delete   Enter Connect")
+			for i := start; i < min(start+count, len(entries)); i++ {
+				p := entries[i]
+				flag := " "
+				if p.Favorite {
+					flag = "*"
+				}
+				if p.Stale {
+					flag = "!"
+				}
+				s := fmt.Sprintf(" %s  %-12s  %s", flag, strings.ToUpper(p.Protocol), m.plain(p.Label))
+				if len(p.Groups) > 0 {
+					s += "  / " + m.plain(strings.Join(p.Groups, ", "))
+				}
+				if len(p.Tags) > 0 {
+					s += "  #" + m.plain(strings.Join(p.Tags, " #"))
+				}
+				if m.row == i {
+					s = m.paint(">"+s[1:], mint, surface, true)
+				}
+				rows = append(rows, s)
+			}
+		} else {
+			rows = append(rows, "a Add directly   p Add via verified proxy", "r Refresh   v Preview   x Remove   (saved route)", "")
+			if m.row < len(m.list.Subscriptions) {
+				sub := m.list.Subscriptions[m.row]
+				detail := sub.Format + " / " + sub.NextCheck.UTC().Format("2006-01-02 15:04 UTC")
+				if sub.Group != "" {
+					detail += " / " + m.plain(sub.Group)
+				}
+				rows[2] = "Watch due / " + detail
+			}
+			for i := start; i < min(start+count, len(m.list.Subscriptions)); i++ {
+				sub := m.list.Subscriptions[i]
+				route := "Direct"
+				if sub.ViaProxy {
+					route = "Proxy"
+				} else if sub.Private {
+					route = "Private"
+				}
+				s := "  " + route + "   " + m.plain(sub.Name) + "   " + sub.Updated.UTC().Format("2006-01-02 15:04 UTC")
+				if sub.Quota.Total != nil {
+					s += fmt.Sprintf("    %d bytes", *sub.Quota.Total)
+				}
+				if sub.Quota.Expire != nil && *sub.Quota.Expire != 0 {
+					s += "   expires " + time.Unix(int64(*sub.Quota.Expire), 0).UTC().Format("2006-01-02")
+				}
+				if m.row == i {
+					s = m.paint(">"+s[1:], mint, surface, true)
+				}
+				rows = append(rows, s)
+			}
+		}
+	case 3:
+		rows = []string{"Local diagnostics and portable setup", "", "Check platform, core integrity and TUN device.", "No gateway or public IP requests.", "", "Enter  Open doctor"}
+	case 4:
+		rows = []string{
+			"Tab / Shift+Tab   Switch pages    j/k Move",
+			"u  Lock or unlock the vault       t Theme",
+			"i  Import private file            / Search",
+			"c  Select or stop a local proxy   d Doctor",
+			"2  Profiles        a Add URI      v Test",
+			"3  Subscriptions   a Direct       p Via proxy",
+			"Esc  Back or cancel    q Quit and stop local session",
+			"Verified proxies cover participating apps only.",
+			"Use an HTTPS probe you control. No telemetry.",
+		}
+	}
+	return m.panel(title, rows, w, h)
+}
+
+func (m *model) View() tea.View {
+	if m.w < 60 || m.h < 16 {
+		v := tea.NewView(ansi.Truncate("Resize to 60x16 or use tunvexa --help. q Quit", max(0, m.w), ""))
+		v.AltScreen = true
+		return v
+	}
+	w := min(136, m.w) - 2
+	h := min(40, m.h) - 5
+	brand := "TUNVEXA   /   Connect. Route. Protect."
+	stamp := "INTERNAL BUILD"
+	lines := []string{m.paint(" "+fit(brand, w-len(stamp)), mint, midnight, true) + m.paint(stamp+" ", indigo, midnight, true)}
+	wide := m.w >= 100 && m.h >= 28
+	if wide {
+		lines = append(lines, m.paint(strings.Repeat(" ", w+2), text, midnight, false))
+		nav := m.menu(25, h)
+		for i, s := range m.content(w-26, h) {
+			lines = append(lines, " "+nav[i]+" "+s)
+		}
+	} else {
+		var tabs []string
+		for i, p := range pages {
+			if i == m.page {
+				p = m.paint("["+p+"]", mint, midnight, true)
+			}
+			tabs = append(tabs, p)
+		}
+		lines = append(lines, " "+strings.Join(tabs, "  "))
+		for _, s := range m.content(w, h) {
+			lines = append(lines, " "+s)
+		}
+	}
+	note := m.notice
+	if note == "" {
+		note = "Local proxy only. No telemetry."
+	}
+	if m.session && m.state.Phase == "Connected" {
+		note = "Verified through SOCKS and HTTP. Press c to disconnect."
+	}
+	lines = append(lines, m.paint(" "+fit(note, w), warning, midnight, false), m.paint(" "+fit("Tab Navigate   Enter Select   d Doctor   ? Help   q Quit", w), muted, midnight, false))
+	v := tea.NewView(strings.Join(lines, "\n"))
+	v.AltScreen = true
+	return v
+}

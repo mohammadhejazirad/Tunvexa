@@ -1,0 +1,13 @@
+/bin/
+/dist/
+.vscode/
+*.test
+*.prof
+*.out
+*.vault
+*.key
+*.ovpn
+*.pem
+.env
+__pycache__/
+*.sock

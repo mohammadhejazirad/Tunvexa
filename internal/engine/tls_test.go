@@ -1,0 +1,193 @@
+package engine
+
+import (
+	"bytes"
+	"context"
+	"crypto/ecdh"
+	"crypto/rand"
+	"crypto/x509"
+	"encoding/base64"
+	"encoding/json"
+	"encoding/pem"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"time"
+
+	"tunvexa/internal/profiles"
+)
+
+// Only the isolated test child trusts the test CA. The normal launcher
+// deliberately does not inherit SSL_CERT_FILE from the calling environment.
+func TestTLSLab(t *testing.T) {
+	path := os.Getenv("TUNVEXA_TEST_CORE")
+	if path == "" {
+		t.Skip("locked core required")
+	}
+	var requests atomic.Int32
+	origin := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	defer origin.Close()
+	roots := x509.NewCertPool()
+	roots.AddCert(origin.Certificate())
+	cert := pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: origin.Certificate().Raw})
+	key, e := x509.MarshalPKCS8PrivateKey(origin.TLS.Certificates[0].PrivateKey)
+	if e != nil {
+		t.Fatal(e)
+	}
+	keyPEM := pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: key})
+	ca := filepath.Join(t.TempDir(), "lab.pem")
+	if e = os.WriteFile(ca, cert, 0600); e != nil {
+		t.Fatal(e)
+	}
+	handshake := httptest.NewUnstartedServer(http.NotFoundHandler())
+	handshake.EnableHTTP2 = true
+	handshake.StartTLS()
+	defer handshake.Close()
+	for _, scheme := range []string{"vless-tls", "vless-vision", "vless-reality", "vless-reality-vision", "vless-wrong-key", "trojan", "trojan-ws", "trojan-grpc", "trojan-httpupgrade", "anytls", "https", "hysteria2", "tuic", "wrong-password", "wrong-host"} {
+		t.Run(scheme, func(t *testing.T) {
+			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+			defer cancel()
+			password := rand.Text()
+			port := free(t)
+			user := map[string]string{"password": password}
+			auth := password
+			protocol := scheme
+			negative := scheme == "vless-wrong-key" || scheme == "wrong-password" || scheme == "wrong-host"
+			sni := "example.com"
+			switch scheme {
+			case "https":
+				user["username"] = "test"
+				auth = "test:" + password
+				protocol = "http"
+			case "tuic":
+				user["uuid"] = "00000000-0000-4000-8000-000000000001"
+				auth = user["uuid"] + ":" + password
+			case "wrong-password":
+				protocol = "trojan"
+				auth = rand.Text()
+				scheme = protocol
+			case "wrong-host":
+				protocol = "trojan"
+				sni = "wrong.invalid"
+				scheme = protocol
+			}
+			in := map[string]any{"type": protocol, "listen": "127.0.0.1", "listen_port": port, "users": []any{user}, "tls": map[string]any{"enabled": true, "certificate": string(cert), "key": string(keyPEM)}}
+			query := "sni=" + sni
+			if strings.HasPrefix(scheme, "trojan-") {
+				transport := strings.TrimPrefix(scheme, "trojan-")
+				scheme = "trojan"
+				protocol = "trojan"
+				in["type"] = "trojan"
+				query += "&type=" + transport
+				if transport == "grpc" {
+					query += "&serviceName=lab"
+					in["transport"] = map[string]string{"type": transport, "service_name": "lab"}
+				} else {
+					query += "&path=%2Flab"
+					in["transport"] = map[string]string{"type": transport, "path": "/lab"}
+				}
+			}
+			if strings.HasPrefix(scheme, "vless-") {
+				kind := scheme
+				scheme = "vless"
+				auth = "00000000-0000-4000-8000-000000000001"
+				user = map[string]string{"uuid": auth}
+				in["type"], in["users"] = "vless", []any{user}
+				if strings.Contains(kind, "reality") || kind == "vless-wrong-key" {
+					// Both handshake and origin servers are local and separately owned.
+					private, e := ecdh.X25519().GenerateKey(rand.Reader)
+					if e != nil {
+						t.Fatal(e)
+					}
+					in["tls"] = map[string]any{"enabled": true, "server_name": sni, "reality": map[string]any{
+						"enabled": true, "handshake": map[string]any{"server": "127.0.0.1", "server_port": handshake.Listener.Addr().(*net.TCPAddr).Port},
+						"private_key": base64.RawURLEncoding.EncodeToString(private.Bytes()), "short_id": []string{"aabbccdd"},
+					}}
+					if negative {
+						private, e = ecdh.X25519().GenerateKey(rand.Reader)
+						if e != nil {
+							t.Fatal(e)
+						}
+					}
+					query += "&security=reality&fp=chrome&sid=aabbccdd&pbk=" + base64.RawURLEncoding.EncodeToString(private.PublicKey().Bytes())
+				} else {
+					query += "&security=tls"
+				}
+				if strings.HasSuffix(kind, "vision") {
+					user["flow"] = "xtls-rprx-vision"
+					query += "&flow=" + user["flow"]
+				}
+			}
+			config, e := json.Marshal(map[string]any{"inbounds": []any{in}, "outbounds": []any{map[string]string{"type": "direct"}}})
+			if e != nil {
+				t.Fatal(e)
+			}
+			server, e := openLab(os.Getenv("TUNVEXA_TEST_SERVER"))
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer server.Close()
+			remote := command(ctx, server, "run")
+			remote.Stdin = bytes.NewReader(config)
+			if e = remote.Start(); e != nil {
+				t.Fatal(e)
+			}
+			defer func() { cancel(); _ = remote.Wait() }()
+
+			uri := fmt.Sprintf("%s://%s@127.0.0.1:%d?%s", scheme, auth, port, query)
+			entries, e := profiles.Parse([]byte(uri))
+			if e != nil {
+				t.Fatal(e)
+			}
+			spec := Spec{Core: path, Ports: Ports{free(t), free(t)}, Probe: origin.URL, roots: roots, Out: entries[0].Out}
+			request, e := spec.config()
+			if e != nil {
+				t.Fatal(e)
+			}
+			f, e := openCore(path)
+			if e != nil {
+				t.Fatal(e)
+			}
+			defer f.Close()
+			worker := command(ctx, f, "run")
+			worker.Env = append(worker.Env, "SSL_CERT_FILE="+ca)
+			worker.Stdin = bytes.NewReader(request)
+			frames, e := worker.StdoutPipe()
+			if e != nil {
+				t.Fatal(e)
+			}
+			if e = worker.Start(); e != nil {
+				t.Fatal(e)
+			}
+			defer func() { cancel(); _ = worker.Wait() }()
+			if _, e = io.ReadFull(frames, make([]byte, 16)); e != nil {
+				t.Fatal("worker startup", e)
+			}
+			before := requests.Load()
+			e = spec.probe(ctx)
+			delta := requests.Load() - before
+			if negative {
+				if e == nil || delta != 0 {
+					t.Fatal("invalid credentials or certificate accepted")
+				}
+			} else if e != nil || delta != 2 {
+				t.Fatal("expected two HTTPS requests", delta, e)
+			} else {
+				if protocol != "http" {
+					t.Run("udp4", func(t *testing.T) { udpRoundTrip(t, spec.Ports.SOCKS) })
+				}
+				t.Run("ipv6-origin", func(t *testing.T) { ipv6Destination(t, ctx, spec) })
+			}
+		})
+	}
+}

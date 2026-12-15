@@ -1,0 +1,55 @@
+package cli
+
+import "strings"
+
+// Restrict operation flags to the commands that consume them. In particular
+// never silently ignore a requested dry run, a mode, or a fetch policy.
+func (o *options) validate() error {
+	if o.has("help") {
+		return nil
+	}
+	command := strings.Join(o.words, " ")
+	if len(o.words) > 0 && o.words[0] == "connect" && len(o.words) == 2 {
+		command = "connect"
+	}
+	if len(o.words) == 3 && (o.words[0] == "profiles" || o.words[0] == "subs") {
+		command = strings.Join(o.words[:2], " ")
+	}
+	allowed := map[string]string{
+		"": "probe theme", "exec": "", "config backup": "file encrypted yes", "config restore": "file yes", "config validate": "", "version": "", "doctor": "check-network probe", "engines verify": "",
+		"profiles list": "search group tag sort favorites", "profiles show": "", "profiles import": "stdin file dry-run format group",
+		"profiles add": "stdin file dry-run format group", "profiles clone": "name", "profiles tag": "name", "profiles group": "name",
+		"profiles export": "file encrypted yes", "profiles edit": "file stdin format yes", "profiles favorite": "",
+		"profiles rename": "name", "profiles delete": "yes", "profiles test": "probe",
+		"subs list": "", "subs add": "name stdin direct via-proxy allow-private yes interval timeout group format", "subs show": "", "subs refresh": "direct via-proxy dry-run", "subs watch": "direct via-proxy", "subs remove": "yes",
+		"run": "profile mode probe dry-run", "connect": "mode probe dry-run", "proxy env": "shell", "status": "watch", "disconnect": "",
+	}
+	local, ok := allowed[command]
+	if !ok {
+		return invalid
+	}
+	for flag := range o.flags {
+		switch flag {
+		case "json", "non-interactive", "no-color", "ascii", "core", "portable", "data-dir", "passphrase-file", "http-port", "socks-port":
+		default:
+			if !strings.Contains(" "+local+" ", " "+flag+" ") {
+				return invalid
+			}
+		}
+	}
+	if command == "doctor" && o.has("probe") != o.has("check-network") {
+		return invalid
+	}
+	if o.has("theme") && o.flags["theme"] != "light" && o.flags["theme"] != "native" && o.flags["theme"] != "midnight" {
+		return invalid
+	}
+	if command == "subs add" || command == "subs refresh" || command == "subs watch" {
+		if o.has("direct") == o.has("via-proxy") || o.has("allow-private") && o.has("via-proxy") || o.has("yes") && !o.has("allow-private") {
+			return invalid
+		}
+	}
+	if (command == "connect" || command == "run") && o.has("mode") && o.flags["mode"] != "proxy" && o.flags["mode"] != "tunnel" {
+		return invalid
+	}
+	return nil
+}

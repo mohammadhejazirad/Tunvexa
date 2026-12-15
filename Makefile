@@ -1,0 +1,66 @@
+export GOTOOLCHAIN := go1.27.5
+OUT ?= $(HOME)/.cache/tunvexa-dev
+export TUNVEXA_TEST_CORE := $(abspath $(OUT))/tunvexa-core
+export TUNVEXA_TEST_SERVER := $(abspath $(OUT))/lab-server
+
+.PHONY: build check integration cross generate scan inventory
+build:
+	@umask 077 && mkdir -p "$(OUT)"
+	sh tools/core/build.sh "$(TUNVEXA_TEST_CORE)"
+	umask 077 && CGO_ENABLED=0 go build -trimpath -mod=readonly -buildvcs=false -ldflags="-s -w" -o "$(OUT)/tunvexa" ./cmd/tunvexa
+	"$(OUT)/tunvexa" engines verify
+
+generate:
+	go generate ./internal/ui/wizard
+
+check:
+	go mod verify
+	go mod tidy -diff
+	cd tools/core && go mod verify && go vet -tags with_quic,with_utls ./...
+	go tool tui check internal/ui/wizard/doctor.gsx
+	test -z "$$(gofmt -l cmd internal tools/core)"
+	go vet ./...
+	TUNVEXA_TEST_CORE= go test -race -cover ./...
+	go test -parallel 4 -run '^$$' -fuzz FuzzParse -fuzztime=6s ./internal/profiles
+	go test -parallel 4 -run '^$$' -fuzz FuzzControl -fuzztime=6s ./internal/engine
+
+integration: build
+	sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"
+	go test -race -count=1 -cover ./...
+	python3 scripts/pty-test.py "$(OUT)/tunvexa"
+	python3 scripts/cli-test.py "$(OUT)/tunvexa"
+
+cross:
+	sh scripts/cross-build.sh "$(OUT)/cross"
+
+scan: build
+	GOBIN="$(abspath $(OUT))" go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+	PATH="$$(go env GOROOT)/bin:$$PATH" "$(abspath $(OUT))/govulncheck" ./...
+	cd tools/core && PATH="$$(go env GOROOT)/bin:$$PATH" "$(abspath $(OUT))/govulncheck" -tags with_quic,with_utls ./...
+	"$(OUT)/govulncheck" -mode=binary "$(TUNVEXA_TEST_CORE)"
+
+inventory: build
+	python3 scripts/inventory.py "$(OUT)"
+
+.PHONY: measure
+measure: inventory
+	python3 scripts/measure.py "$(OUT)"
+
+.PHONY: audit
+audit:
+	@umask 077 && mkdir -p "$(OUT)"
+	GOBIN="$(abspath $(OUT))" go install honnef.co/go/tools/cmd/staticcheck@v0.8.2
+	PATH="$$(go env GOROOT)/bin:$$PATH" "$(abspath $(OUT))/staticcheck" ./...
+	cd tools/core && PATH="$$(go env GOROOT)/bin:$$PATH" "$(abspath $(OUT))/staticcheck" -tags with_quic,with_utls ./...
+	GOBIN="$(abspath $(OUT))" go install github.com/zricethezav/gitleaks/v8@v8.30.1
+	"$(OUT)/gitleaks" dir --redact --no-banner .
+
+.PHONY: stress
+stress: build
+	sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"
+	TUNVEXA_STRESS=1 go test -count=1 -timeout 4m -v -run '^TestSessionResources$$' ./internal/engine
+
+.PHONY: matrix
+matrix: build
+	sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"
+	python3 scripts/protocol-evidence.py "$(OUT)"

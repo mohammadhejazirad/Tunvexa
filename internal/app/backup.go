@@ -1,0 +1,58 @@
+package app
+
+import (
+	"encoding/json"
+	"tunvexa/internal/domain"
+	"tunvexa/internal/storage"
+)
+
+func (s Store) Backup(path string, encrypted bool) error {
+	if encrypted {
+		return storage.Backup(s.Dir, s.Pass, path)
+	}
+	list, e := s.List()
+	if e != nil {
+		return e
+	}
+	data, e := json.MarshalIndent(struct {
+		Version  int  `json:"schema_version"`
+		Redacted bool `json:"redacted"`
+		List
+	}{1, true, list}, "", "  ")
+	if e != nil {
+		return e
+	}
+	return storage.WriteNew(path, append(data, '\n'))
+}
+func (s Store) Restore(path string) error {
+	return storage.Restore(s.Dir, s.Pass, path, func(data []byte) error {
+		var state snapshot
+		if e := json.Unmarshal(data, &state); e != nil || state.Schema != 1 || len(state.Key) != 32 {
+			return domain.Fail(domain.Unsupported, "Unsupported backup schema.")
+		}
+		return validate(&state)
+	})
+}
+func (s Store) Validate() error { return s.transaction(false, validate) }
+func validate(state *snapshot) error {
+	ids := map[string]bool{}
+	sources := map[string]bool{"": true}
+	malformed := domain.Fail(domain.Invalid, "Invalid snapshot metadata.")
+	for _, item := range state.Sources {
+		if sources[item.Meta.ID] || !domain.Text(item.Meta.Name) || !domain.Text(item.Meta.ID) || item.validate() != nil {
+			return malformed
+		}
+		sources[item.Meta.ID] = true
+	}
+	for _, r := range state.Records {
+		p := r.Meta
+		if !validLabels(p.Groups) || !validLabels(p.Tags) || p.ID == "" || ids[p.ID] || !sources[p.Source] || !domain.Text(p.ID+p.Label+p.Transport+p.Protocol+r.Override) || p.Protocol != protocolName(r.Out) || p.Transport != r.Out.Network() || p.TLS != (r.Out.TLS != nil) {
+			return malformed
+		}
+		if err := r.Out.Validate(); err != nil {
+			return err
+		}
+		ids[p.ID] = true
+	}
+	return nil
+}

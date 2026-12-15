@@ -1,0 +1,20 @@
+//go:build !linux
+
+package engine
+
+import (
+	"context"
+	"os"
+	"os/exec"
+	"sync/atomic"
+)
+
+func openCore(string) (*os.File, error) { return nil, unavailable }
+
+// No process can be constructed before openCore succeeds.
+func command(context.Context, *os.File, string) *exec.Cmd { return nil }
+
+func serve(string, *atomic.Value, *atomic.Pointer[Traffic], func()) (func(), error) {
+	return nil, unavailable
+}
+func Status(string, bool) (State, error) { return State{}, unavailable }

@@ -1,0 +1,66 @@
+# CLI contract
+
+Run `tunvexa --help` for current commands. No command on a TTY opens the dashboard. Redirected streams, TERM=dumb, --non-interactive and --json suppress the dashboard. Structured output has schema_version 1, ok, data, error and warnings. Errors have a numeric code and an English message. `status --watch --json`, `subs watch ID --direct --json` and foreground state changes use one JSON object per line. Ordinary diagnostics go to stderr. `exec` inherits child streams and rejects JSON mode.
+
+| Exit | Meaning |
+|---|---|
+| 0 | Completed successfully |
+| 2 | Invalid input |
+| 3 | Missing dependency |
+| 4 | Permission, passphrase or confirmation required |
+| 5 | Connection or child launch failed |
+| 6 | Timeout |
+| 7 | Policy, integrity or transaction failure |
+| 8 | Unsupported configuration or platform |
+
+A launched child can return its own nonzero code. The flag separator is mandatory for `exec -- COMMAND [ARG...]`. There is no shell expansion by Tunvexa. See [server guidance](server.md) for environment scope.
+
+## Storage
+
+Linux defaults to XDG_DATA_HOME/tunvexa, falling back to ~/.local/share/tunvexa. `--portable` requires `--data-dir`. Use a short absolute private path for the workspace because Unix socket path lengths are limited. Keep credentials outside the workspace. A terminal can supply a hidden passphrase. JSON, stdin import and unattended commands require an explicitly supplied private passphrase file for vault operations. For security, use a unique high-entropy passphrase. Vault creation happens at the first successful write.
+
+```sh
+tunvexa profiles list
+tunvexa profiles show "$id"
+tunvexa profiles rename "$id" --name Office
+tunvexa profiles favorite "$id"
+tunvexa profiles test "$id"
+tunvexa profiles test "$id" --probe "$probe"
+tunvexa config validate
+tunvexa config backup --file "$metadata"
+tunvexa config backup --file "$encrypted" --encrypted --yes
+tunvexa config restore --file "$encrypted" --data-dir "$new_workspace" --yes
+```
+
+The default backup is a redacted inventory. It cannot restore credentials. The confirmed encrypted backup uses fresh salt and nonce with the current vault passphrase. Restore requires the same passphrase and an empty workspace. Existing backup files and existing vaults are preserved. No migration from another schema has been tested. Private files must be owned by the account with no group or other permissions. Deleting a profile or removing a subscription requires `--yes`. Removing a subscription also removes its saved entries. An already-running foreground process retains its in-memory configuration until stopped.
+
+## Profile management
+
+```sh
+tunvexa profiles add --file "$profilefile" --group Office --format uri
+tunvexa profiles tag "$id" --name Lab
+tunvexa profiles list --search edge --group Office --tag Lab --favorites --sort updated
+tunvexa profiles clone "$id" --name "Test copy"
+tunvexa profiles edit "$local_id" --file "$replacement" --yes
+tunvexa profiles export "$id" --file "$metadata"
+tunvexa profiles export "$id" --file "$encrypted" --encrypted --yes
+```
+
+The add command accepts one profile. Use import for multiple entries. Rename changes the display label. Tag toggles one tag. Group replaces the groups on a local entry. Favorites, tags and local renames persist across refresh on the same identity. A subscription manages its own endpoint and groups. Clone creates an independent local copy with a new ID. Edit replaces a local endpoint from one validated record, retaining the ID and metadata. Active sessions keep their original settings. See [subscription policy](subscriptions.md).
+
+Profile export defaults to public metadata only. An encrypted single-profile export creates a new, independent vault snapshot with the selected credentials. It omits subscription links and all other profiles. Use config restore in an empty workspace. The original vault passphrase is required.
+
+## Connections
+
+- `profiles test ID` and `connect ID --mode proxy --dry-run` validate the profile and construct the core without starting listeners. They provide no latency result.
+- `profiles test ID --probe HTTPS_URL` acquires the session lock, starts both ports, measures the two HTTPS HEAD operations together, stops the worker and returns a measurement in milliseconds. Use a URL without credentials, query, fragment or private path tokens. The result includes TLS and server time. Separate timings for the SOCKS5 and HTTP CONNECT paths are in microseconds. The listener TCP sample measures only the local TCP connection. TLS measures the origin handshake. Time to first byte starts when the HTTPS request has been written. The total includes proxy negotiation. These measurements do not isolate the remote proxy's TCP latency.
+- `run --profile ID --mode proxy --probe HTTPS_URL` and `connect ID --mode proxy --probe HTTPS_URL` keep the worker in the foreground. In a separate terminal, use `status`, `status --watch` or `disconnect`. Scope is the same user and data directory. No installed daemon is involved.
+- The configured listener ports must be different and fall between 1024 and 65535. `proxy env --shell bash|zsh|fish|powershell` prints assignments for the supplied ports. Pass matching port overrides if they differ from the defaults.
+- The controller checks the sibling worker or the absolute `--core` path. `engines verify` rejects a different binary. `doctor --json` reports local observations only. Tunnel requests exit with code 8 before profile access or system changes.
+
+
+## Diagnostics
+
+`doctor --json` inspects local state without sending a network request. Linux reports distribution identifiers, init detection, effective CAP_NET_ADMIN of the current process, and the expected character device identity and access check for /dev/net/tun. An accessible device alone does not establish tunnel readiness. The inspector does not create an interface or change host networking.
+
+`doctor --check-network --probe "$probe" --json` explicitly measures both paths of an existing verified session. The deadline is ten seconds. The command fails if the session is missing, changes during the test, or fails verification. Probe URLs must be HTTPS endpoints controlled by the operator. They must not carry sensitive path components, user information, query parameters or fragments.

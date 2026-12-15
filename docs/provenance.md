@@ -1,0 +1,15 @@
+# Provenance
+
+Original controller, worker adapter, tests, scripts, documentation and GSX templates were authored in this workspace. The six assets and AGENTS.md were supplied by the owner. No source was transplanted from comparison clients. [Research](research.md) links the exact source trees inspected. The main working directory lacks Git metadata, so no project commit, author URL or release tag is asserted.
+
+| Component | Origin | Use |
+|---|---|---|
+| sing-box | [45705f2](https://github.com/SagerNet/sing-box/tree/45705f2fd5aaece9b64ee55802b5ec04e658c6a0), GPL-3.0-or-later with naming restriction | Public registries, box.Context, box.New, Router.AppendTracker and lifecycle in tools/core/main.go. No upstream files edited. |
+| go-tui | [e8e00c2](https://github.com/grindlemire/go-tui/tree/e8e00c2deebc167579757bb0b682b2e43554c1ed), MIT | Runtime and pinned compiler. internal/ui/wizard/doctor_gsx.go is generated from doctor.gsx by go tool tui. |
+| Bubble Tea | [919993b](https://github.com/charmbracelet/bubbletea/tree/919993bda91e21f29e28b646d98bfac722ff72c4), MIT | Model and event loop in internal/ui. |
+| Bubbles | [0c1a491](https://github.com/charmbracelet/bubbles/tree/0c1a4915f40343be6d6a3bb3f998db8f069d8b03), MIT | Text input, masked fields and keyboard editing. |
+| Lip Gloss | [a79c946](https://github.com/charmbracelet/lipgloss/tree/a79c946156da0e2998027c6c208d0828e9661f8e), MIT | Color and display styling. |
+
+The locked toolchain is Go 1.27.5. The workspace includes the controller and worker modules. go.sum, tools/core/go.sum and go.work.sum authenticate module contents through Go's checksum system. The Linux worker hash is pinned independently in the controller. A change to the toolchain, shared code, selected modules, tags or compiler options can change the digest. Investigate discrepancies, reproduce the build in a clean environment and repeat the lab and security checks before reviewing a pin update.
+
+The [GPL text](licenses/GPL-3.0.txt) came from the host's common-licenses GPL-3 file. Other upstream license texts are generated from the module cache without source edits.

@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="920" height="240" viewBox="0 0 920 240" role="img"><title>Tunvexa</title><desc>Tunvexa Universal VPN and Proxy Client. Connect. Route. Protect.</desc>
+<rect x="0" y="0" width="920" height="240" rx="30" fill="#0B1425"/><g transform="translate(33,30) scale(1.5)"><rect x="3" y="3" width="114" height="114" rx="26" fill="#0B1425"/>
+<path d="M25 29 H95 L95 43 H68 V91 H52 V43 H25 Z" fill="#24DCC2"/>
+<path d="M25 56 L40 56 L60 83 L80 56 L95 56 L60 104 Z" fill="#818CF8"/>
+<path d="M52 43 H68 V72 L60 83 L52 72 Z" fill="#24DCC2"/></g>
+<text x="235" y="108" font-family="DejaVu Sans,sans-serif" font-size="63" font-weight="bold" letter-spacing="3" fill="#F1F5F9">TUNVEXA</text>
+<text x="238" y="150" font-family="DejaVu Sans,sans-serif" font-size="25" font-weight="bold" fill="#24DCC2">Universal VPN &amp; Proxy Client</text>
+<text x="238" y="185" font-family="DejaVu Sans,sans-serif" font-size="20" fill="#94A3B8">Connect. Route. Protect.</text>
+</svg>
