@@ -144,3 +144,13 @@ network-vm: build
 	sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"
 	CGO_ENABLED=0 go test -c -o "$(OUT)/network.test" ./internal/network
 	python3 scripts/network-vm.py "$(OUT)" "$(LAB_KERNEL)"
+
+.PHONY: pacman-test alpine-test
+pacman-test: package
+	python3 scripts/linux-package-test.py "$(OUT)" pacman
+
+alpine-test: package
+	test -n "$(LAB_KERNEL)" && test -n "$(ALPINE_LAB)"
+	sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"
+	CGO_ENABLED=0 go test -c -o "$(OUT)/engine.test" ./internal/engine
+	python3 scripts/linux-package-test.py "$(OUT)" alpine "$(ALPINE_LAB)" "$(LAB_KERNEL)"

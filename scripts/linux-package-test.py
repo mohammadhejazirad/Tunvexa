@@ -1,0 +1,215 @@
+"""Install locally produced packages in a temporary pacman root or Alpine KVM guest."""
+import gzip
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess as sp
+import sys
+import tarfile
+import tempfile
+import zlib
+
+
+def digest(file):
+    return hashlib.sha256(file.read_bytes()).hexdigest()
+
+
+def previous(work, out, kind, suffix):
+    stage = work / "stage"
+    docs = stage / "docs"
+    docs.mkdir(parents=True)
+    for name in ("tunvexa", "tunvexa-core"):
+        shutil.copyfile(out / "cross/linux-amd64" / name, stage / name)
+        (stage / name).chmod(0o755)
+    unit = Path("packaging/linux/systemd/tunvexad.service").read_text()
+    (stage / "tunvexad.service").write_text(unit.replace("%h/.local/lib", "/usr/lib"))
+    (docs / "NOTICE").write_bytes(Path("NOTICE").read_bytes())
+    prior = work / ("revision-1." + suffix)
+    sp.run([out / "nfpm", "package", "--config", "packaging/linux/nfpm.yaml",
+            "--packager", kind, "--target", prior], check=True,
+           env=dict(os.environ, TVX_ARCH="amd64", TVX_STAGE=str(stage), TVX_REV="1"))
+    return prior
+
+
+def pacman(work, out, package):
+    root, db, cache, hooks = [work / name for name in ("root", "db", "cache", "hooks")]
+    for folder in (root, db, cache, hooks):
+        folder.mkdir()
+    config = work / "pacman.conf"
+    config.write_text("[options]\nArchitecture = x86_64\n")
+    env = dict(os.environ, HOME=str(work), LC_ALL="C", GNUPGHOME=str(work / "keyring"))
+    keys = work / "keyring"
+    keys.mkdir(mode=0o700)
+    command = ["unshare", "--map-root-user", "--mount", "--propagation", "private", "--net",
+               "pacman", "--config", config, "--root", root, "--dbpath", db,
+               "--cachedir", cache, "--gpgdir", keys, "--hookdir", hooks, "--logfile", work / "pacman.log", "--noconfirm"]
+    vault = root / "home/test/vault"
+    vault.parent.mkdir(parents=True)
+    saved = os.urandom(64)
+    vault.write_bytes(saved)
+    prior = previous(work, out, "archlinux", "pkg.tar.zst")
+    unsigned = sp.run([*command, "-U", prior], env=env, capture_output=True)
+    assert unsigned.returncode != 0 and b"missing required signature" in unsigned.stderr
+    print("PASS pacman rejected unsigned package")
+    assert not (root / "usr/bin/tunvexa").exists()
+    local = work / package.name
+    shutil.copyfile(package, local)
+    package = local
+    try:
+        gpg = ["gpg", "--homedir", keys, "--batch", "--pinentry-mode", "loopback", "--passphrase", ""]
+        sp.run([*gpg, "--quick-generate-key", "Tunvexa ephemeral package test", "ed25519", "sign", "1d"],
+               env=env, check=True)
+        for file in (prior, package):
+            sp.run([*gpg, "--detach-sign", file], env=env, check=True)
+            sp.run([*gpg, "--verify", str(file)+".sig", file], env=env, check=True)
+        wrong = work / "wrong.pkg.tar.zst"
+        shutil.copyfile(package, wrong)
+        shutil.copyfile(str(prior)+".sig", str(wrong)+".sig")
+        rejected = sp.run([*command, "-U", wrong], input=b"n\n", env=env, capture_output=True)
+        assert rejected.returncode and not (root / "usr/bin/tunvexa").exists()
+        print("PASS pacman rejected incorrect signature")
+    finally:
+        sp.run(["gpgconf", "--homedir", keys, "--kill", "gpg-agent"], env=env, check=True)
+    for candidate, version in ((prior, "0.0.0-1"), (package, "0.0.0-2"), (package, "0.0.0-2")):
+        sp.run([*command, "-U", candidate], env=env, check=True)
+        assert sp.check_output([*command, "-Q", "tunvexa-internal"], env=env).decode().split()[-1] == version
+        assert (root / "usr/bin/tunvexa").resolve() == root / "usr/lib/tunvexa/tunvexa"
+        sp.run([root / "usr/bin/tunvexa", "engines", "verify"], check=True, env=env)
+        assert vault.read_bytes() == saved
+    sp.run([*command, "-R", "tunvexa-internal"], env=env, check=True)
+    assert not (root / "usr/bin/tunvexa").is_symlink()
+    assert not (root / "usr/lib/tunvexa").exists()
+    assert not (root / "usr/lib/systemd/user/tunvexad.service").exists()
+    assert not (root / "usr/share/doc/tunvexa-internal").exists()
+    assert vault.read_bytes() == saved
+    print("PASS isolated pacman install, revision upgrade, reinstall, verification and removal")
+
+
+def sign_for_guest(package, private):
+    # APK v2 signature member over the compressed control section. Signatures
+    # exist only in this guest, using a fresh disposable test key.
+    raw = package.read_bytes()
+    split = zlib.decompressobj(31)
+    split.decompress(raw, 65536)
+    assert split.eof and split.unused_data.startswith(b"\x1f\x8b")
+    control = raw[:-len(split.unused_data)]
+    signed = sp.check_output(["openssl", "dgst", "-sha256", "-sign", private], input=control)
+    header = tarfile.TarInfo(".SIGN.RSA256.tunvexa-lab.rsa.pub")
+    header.size = len(signed)
+    return gzip.compress(header.tobuf() + signed.ljust((len(signed)+511)//512*512, b"\0")) + raw
+
+
+def alpine(work, out, package, inputs, kernel):
+    base = inputs / "base.tgz"
+    public = inputs / "ncopa.asc"
+    if (digest(base) != "2ca566adec81d9e0002c2a50366c3a139236bfc9b5763165fd02809613bab568"
+            or digest(public) != "75a9a7e0cc35bfa946ce40c26133b3ed29a204fbd98a3b33331b659d927b3027"
+            or digest(kernel) != "f913bd9c704ac8a5fc7f06603d8edc5f93714e9ebadade2a846c4cb0beb410a3"):
+        raise ValueError("Unexpected Alpine lab input")
+    keyring = work / "keyring.gpg"
+    sp.run(["gpg", "--homedir", work, "--dearmor", "-o", keyring, public], check=True)
+    sp.run(["gpgv", "--keyring", keyring, inputs / "base.asc", base], check=True)
+    root = work / "guest"
+    root.mkdir()
+    sp.run(["tar", "--extract", "--gzip", "--no-same-owner", "--same-permissions",
+            "--file", base, "--directory", root], check=True)
+    private = work / "lab-key"
+    sp.run(["openssl", "genrsa", "-out", private, "3072"], check=True)
+    sp.run(["openssl", "rsa", "-in", private, "-pubout", "-out", root / "etc/apk/keys/tunvexa-lab.rsa.pub"],
+           check=True)
+    (root / "one.apk").write_bytes(sign_for_guest(previous(work, out, "apk", "apk"), private))
+    (root / "two.apk").write_bytes(sign_for_guest(package, private))
+    (root / "unsigned.apk").write_bytes(package.read_bytes())
+    wrong = bytearray((root / "two.apk").read_bytes())
+    wrong[-200] ^= 0x40
+    (root / "tampered.apk").write_bytes(wrong)
+    for file in ("engine.test", "lab-server"):
+        shutil.copyfile(out / file, root / file)
+        (root / file).chmod(0o755)
+    (root / "init").write_text(r"""#!/bin/sh
+set -eu
+trap 'tail -20 /results 2>/dev/null || true; echo TVX_APK_FAIL; poweroff -f' EXIT
+export PATH=/bin:/sbin:/usr/bin:/usr/sbin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+chmod 755 /
+mkdir -p /media/apk
+mount -t ext4 /dev/vda /media/apk
+ln -s /media/apk /etc/apk/cache
+: > /etc/apk/repositories
+cat /etc/alpine-release
+apk --version
+adduser -D lab
+if apk --no-network verify /unsigned.apk; then exit 1; fi
+echo 'PASS untrusted APK rejected'
+if apk --no-network verify /tampered.apk; then exit 1; fi
+echo 'PASS altered APK rejected'
+ip link set lo up
+for x in one two; do
+    apk --no-network --no-progress verify /$x.apk
+    apk --no-network --no-progress add /$x.apk
+    case "$x" in
+      one) apk info -v | grep -Fx tunvexa-internal-0.0.0-r1 ;;
+      two) apk info -v | grep -Fx tunvexa-internal-0.0.0-r2 ;;
+    esac
+    su lab -c 'tunvexa engines verify'
+    test -f /usr/lib/systemd/user/tunvexad.service
+done
+apk --no-network --no-progress fix --reinstall tunvexa-internal
+su lab -c 'tunvexa engines verify'
+su lab -c 'TUNVEXA_TEST_SERVER=/lab-server TUNVEXA_TEST_CORE=/usr/lib/tunvexa/tunvexa-core /engine.test -test.run="^(TestDataPlane|TestTLSLab)$" -test.v -test.timeout=90s' >/results 2>&1
+if grep -E 'SKIP|FAIL' /results; then exit 1; fi
+test "$(grep -c '/reconnect (' /results)" = 26
+test "$(grep -c '/duplex (' /results)" = 26
+test "$(grep -c '/udp4 (' /results)" = 22
+test "$(grep -c '/ipv6-origin (' /results)" = 24
+grep -E 'TestTLSLab/.*(wrong-host|wrong-password|wrong-key).*[(]' /results
+echo 'PASS Alpine 26 duplex, 26 reconnect, 22 UDP and 24 IPv6 origin cases'
+apk --no-network --no-progress del tunvexa-internal
+test ! -L /usr/bin/tunvexa
+test ! -e /usr/lib/tunvexa
+test ! -f /usr/lib/systemd/user/tunvexad.service
+test ! -d /usr/share/doc/tunvexa-internal
+echo TVX_APK_PASS
+trap - EXIT
+poweroff -f
+""")
+    (root / "init").chmod(0o700)
+    image = work / "guest.cpio"
+    files = b"".join(os.fsencode(str(x.relative_to(root))) + b"\0" for x in root.rglob("*"))
+    with image.open("wb") as stream:
+        sp.run(["cpio", "--null", "--quiet", "-o", "-H", "newc", "--owner=0:0"],
+               input=files, stdout=stream, cwd=root, check=True)
+    cache = work / "cache.ext4"
+    with cache.open("xb") as file:
+        file.truncate(128 << 20)
+    sp.run(["/usr/sbin/mke2fs", "-t", "ext4", "-q", cache], check=True)
+    proc = sp.run(["qemu-system-x86_64", "-drive", "if=virtio,format=raw,file=cache.ext4", "-nodefaults", "-no-reboot", "-display", "none",
+                   "-enable-kvm", "-cpu", "host", "-smp", "2", "-m", "1024", "-nic", "none",
+                   "-serial", "stdio", "-kernel", kernel, "-initrd", image,
+                   "-append", "console=ttyS0 quiet panic=1 tvxlab=apk"],
+                  cwd=work, stdin=sp.DEVNULL, capture_output=True, timeout=110)
+    output = (proc.stdout + proc.stderr).decode(errors="replace").replace("\r", "")
+    print(output[-4000:])
+    if proc.returncode or "TVX_APK_PASS" not in output:
+        sys.exit("Alpine guest failed")
+
+
+if __name__ == "__main__":
+    if not os.geteuid() or not __debug__:
+        sys.exit("Run unprivileged with Python assertions enabled")
+    out, target = Path(sys.argv[1]).absolute(), sys.argv[2]
+    suffix = {"pacman": "pkg.tar.zst", "alpine": "apk"}[target]
+    package = out / "packages" / ("tunvexa-internal-0.0.0-2-x86_64." + suffix)
+    manifest = json.loads((out / "packages/sizes.json").read_text())
+    if digest(package) != manifest[package.name]["sha256"]:
+        sys.exit("Package build digest mismatch")
+    os.umask(0o077)
+    with tempfile.TemporaryDirectory() as work:
+        if target == "alpine":
+            alpine(Path(work), out, package, Path(sys.argv[3]).absolute(), Path(sys.argv[4]).absolute())
+        else:
+            pacman(Path(work), out, package)

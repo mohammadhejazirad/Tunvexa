@@ -19,7 +19,7 @@ Run `make network` as a regular user on Linux amd64 with unprivileged user, netw
 
 ## Limits
 
-The integration harness supplies the control channel, runs the checks and starts the worker. There is no installed host helper or end-user emergency recovery command yet. A network namespace cannot establish reboot persistence, suspend recovery, survival of an SSH server crash or safety on a remote VPS. An out-of-band VM console, privileged service authorization, additional failure injection during individual journal writes, endpoint changes and platform DNS backends remain release requirements.
+The integration harness supplies the control channel, runs the checks and starts the worker. There is no installed host helper or end-user emergency recovery command yet. A network namespace cannot establish reboot persistence, suspend recovery, survival of an SSH server crash or safety on a remote VPS. Privileged service authorization, additional failure injection during individual journal writes, endpoint changes and platform DNS backends remain release requirements.
 
 ## Fault injection on Linux amd64
 
