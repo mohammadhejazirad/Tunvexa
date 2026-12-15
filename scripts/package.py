@@ -114,7 +114,8 @@ def linux(target, arch, files):
             path = packages / ("tunvexa-internal-0.0.0-2-" + suffix)
             native(stage, arch, 2, kind, path)
             sp.run([sys.executable, "scripts/package-verify.py", path, stage], check=True)
-            record(path, target, size)
+            extra = Path("packaging/linux/openrc/tunvexad").stat().st_size if kind == "apk" else 0
+            record(path, target, size + extra)
             if kind == "deb":
                 assert sp.check_output(["dpkg-deb", "-f", path, "Architecture"]).decode().strip() == arch
                 if arch == "amd64":

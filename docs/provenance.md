@@ -52,3 +52,16 @@ The package checks used nFPM v2.49.2 through Go module checksums and squashfs-to
 The [Alpine v3.25 release directory](https://dl-cdn.alpinelinux.org/alpine/v3.25/releases/x86_64/) supplied alpine-minirootfs-3.25.0-x86_64.tar.gz and its .asc file. Save them as base.tgz and base.asc alongside [ncopa.asc](https://alpinelinux.org/keys/ncopa.asc) in the private lab input directory. The [test script](../scripts/linux-package-test.py) verifies the archive SHA-256 `2ca566adec81d9e0002c2a50366c3a139236bfc9b5763165fd02809613bab568`, the pinned key file and detached signature. The observed RSA fingerprint is `0482D84022F52DF1C4E7CD43293ACD0907D9495A`. No Alpine system file ships with the product.
 
 Ubuntu resolute packages pacman-package-manager 7.1.0-1build1 and libalpm16 16.0.0-1build1 matched local apt metadata SHA-256 `dea524f9b36abc62fd93c3b797d722fe43e4b170572168bb911c2df6832d96b6` and `73610d620c18d4b2dc8e07c925b43ac2d580a9f2246321d6f0bd5e03a518dd51`. They were extracted to a private directory for package checks only. Test signatures are temporary and do not authenticate any public release.
+
+## OpenRC user services
+
+On 2026-12-15 the [Alpine v3.25 main x86_64 repository](https://dl-cdn.alpinelinux.org/alpine/v3.25/main/x86_64/) supplied the packages below. The signed APKINDEX.tar.gz had SHA-256 `427f1acceff22371354c28f4363dc16cec93415e1e05a6af568846f6143d2522`. OpenSSL verified the Alpine RSA signatures on the index and each APK control member with the public key in the previously authenticated minirootfs. The guest's apk-tools verified the four installed inputs and ran entirely offline. [The test](../scripts/linux-package-test.py) pins each input by SHA-256. These packages stay outside the Tunvexa artifacts.
+
+| File | SHA-256 |
+|---|---|
+| busybox-ifupdown-1.38.0-r9.apk | `8f3ebd609af5fe68e5f46fc41e1656a5b1e0ba84a845638d2b6127fb199d4e87` |
+| libcap2-2.78-r1.apk | `8631839ce731173f4071578c685abfe175d71045a2aa48b359905b5f08e63192` |
+| openrc-0.64.3-r1.apk | `329fe8d18b442311839e68da1759561908cface8f45a6f61edbe409321bda867` |
+| openrc-user-0.64.3-r1.apk | `66307a4b3f0a9057b9e8c25e406a8e4fb07922a7e09fa98cd05cce306f1641ef` |
+
+The signed openrc-doc-0.64.3-r1.apk, SHA-256 `6da91ddb07398dca85e2a149531c6ff537e1e55977f1a4aa3d9d2240cd28a9b6`, supplied the OpenRC user guide for review. The APK index declares BSD-2-Clause and aports commit `d67735c2209c102fc1c6b0695f6f35b3646a6fbf` for the OpenRC packages. The Tunvexa script uses the documented user service interface. No upstream shell implementation is bundled.

@@ -14,7 +14,7 @@ Reviewed 2026-12-15. All targets remain blocked for production. A PASS applies o
 | openSUSE | NOT RUN | NOT RUN | RPM integration unverified. |
 | Arch Linux rolling | NOT RUN | NOT RUN | A temporary root on Ubuntu tested pacman operations. |
 | Manjaro | NOT RUN | NOT RUN | Native repository and system integration unverified. |
-| Alpine Linux 3.25.0 minirootfs | PASS, limited guest | NOT RUN | APK install, upgrade, reinstall and purge, 26 loopback proxy cases on musl userspace in KVM with Ubuntu kernel 7.0.0-48-generic. No Alpine kernel, OpenRC or installed tunnel coverage. |
+| Alpine Linux 3.25.0 minirootfs | PASS, limited guest | NOT RUN | APK install, upgrade, reinstall and purge, 26 loopback proxy cases on musl userspace in KVM with Ubuntu kernel 7.0.0-48-generic. OpenRC 0.64.3 user runlevel and supervised restart passed. Alpine kernel and installed tunnel untested. |
 | Linux Mint | NOT RUN | NOT RUN | Desktop settings and network manager unverified. |
 | NixOS | NOT RUN | NOT RUN | Fixed executable paths and service integration need adaptation. |
 | Windows 11 | NOT RUN | NOT RUN | ZIP and MSI built. Requires native ACLs, named pipe, service, network APIs and signed drivers. |
@@ -23,4 +23,4 @@ Reviewed 2026-12-15. All targets remain blocked for production. A PASS applies o
 
 The developer host ran the ordinary account builds. The [KVM launcher](../scripts/network-vm.py) used a minimal Ubuntu kernel and userspace in an isolated guest with a serial console. A dedicated [ocserv guest](../scripts/ocserv-vm.py) tested OpenConnect. Guest tests used no desktop or external NIC. No host routing, DNS, firewall or autostart change was made.
 
-Cross-compilation passed for all [six pairs](size-report.md). The base worker is authorized only on Linux amd64. Other architectures lack runtime authorization and have no accepted native results. A separate [systemd guest](network-recovery.md#user-service-manager) verified the installed user unit at startup and after SIGKILL. OpenRC, iptables, NetworkManager, systemd-resolved, resolvconf, desktop system proxy and host tunnel activation remain unverified or unavailable. The lab routes existing non-stub resolver addresses through the tunnel.
+Cross-compilation passed for all [six pairs](size-report.md). The base worker is authorized only on Linux amd64. Other architectures lack runtime authorization and have no accepted native results. A separate [systemd guest](network-recovery.md#user-service-manager) verified the installed user unit at startup and after SIGKILL. OpenRC boot integration, iptables, NetworkManager, systemd-resolved, resolvconf, desktop system proxy and host tunnel activation remain unverified or unavailable. The lab routes existing non-stub resolver addresses through the tunnel.

@@ -40,3 +40,9 @@ contents:
     expand: true
     dst: /usr/share/doc/tunvexa-internal/
     type: tree
+  - src: packaging/linux/openrc/tunvexad
+    dst: /etc/user/init.d/tunvexad
+    packager: apk
+    file_info:
+      mode: 0755
+      mtime: 2026-01-01T00:00:00Z

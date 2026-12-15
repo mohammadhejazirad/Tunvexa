@@ -35,6 +35,8 @@ def verify(package, stage):
     expected["usr/lib/systemd/user/tunvexad.service"] = stage / "tunvexad.service"
     for f in (stage / "docs").iterdir():
         expected["usr/share/doc/tunvexa-internal/" + f.name] = f
+    if package.suffix == ".apk":
+        expected["etc/user/init.d/tunvexad"] = Path("packaging/linux/openrc/tunvexad")
     symlink = False
     if package.suffix == ".deb":
         data = subprocess.check_output(["dpkg-deb", "--fsys-tarfile", package])
@@ -70,7 +72,8 @@ def verify(package, stage):
             if name in (".PKGINFO", ".MTREE", ".BUILDINFO"):
                 continue
             assert name in expected and bits & 0o170000 == 0o100000, (name, oct(bits))
-            assert bits & 0o777 == expected[name].stat().st_mode & 0o777, name
+            want = 0o755 if name == "etc/user/init.d/tunvexad" else expected[name].stat().st_mode & 0o777
+            assert bits & 0o777 == want, name
             digest = sha256()
             size = 0
             while True:

@@ -58,6 +58,7 @@ A checked item represents a narrow development result. Every gate remains open u
 - [x] Exercise amd64 DEB and RPM install, revision upgrade, reinstall and removal using temporary roots. Validate both AppImage and MSI payloads and execute the amd64 AppImage verifier with extraction.
 - [x] Verify pacman in a temporary root and apk in an isolated Alpine minirootfs VM with disposable lab signatures. Exercise upgrade, reinstall, removal, rejected unsigned or altered packages and installed Alpine proxy data tests.
 - [x] Run the installed user unit in a systemd guest, enable it explicitly, reboot, check permissions, verify automatic and manual restart, stop, disable and remove it.
+- [x] Run the APK user service in a real OpenRC user runlevel. Check restart after SIGKILL, explicit restart, shutdown, disable and removal.
 - [ ] Exercise signed offline bundles, archive attacks, downgrade and replay controls, native package installation, reinstall, upgrade, rollback, migration, repair, uninstall, purge and preservation of secrets. Include service managers, no-init Linux, FUSE fallback and all six target architectures.
 
 ## G8 — Security and durability

@@ -1,0 +1,20 @@
+#!/sbin/openrc-run
+description="Tunvexa user proxy supervisor"
+supervisor="supervise-daemon"
+command="/usr/lib/tunvexa/tunvexa"
+command_args="daemon run"
+respawn_delay=5
+respawn_max=3
+respawn_period=60
+retry="TERM/15/KILL/2"
+no_new_privs=yes
+umask=0077
+rc_ulimit="-c 0"
+
+start_pre() {
+    if [ "$(id -u)" -eq 0 ]; then
+        eerror "Start tunvexad with rc-service --user as an ordinary account."
+        return 1
+    fi
+    "$command" engines verify
+}

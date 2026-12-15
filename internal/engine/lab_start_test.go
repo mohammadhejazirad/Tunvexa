@@ -3,6 +3,7 @@ package engine
 import (
 	"bytes"
 	"os/exec"
+	"sync/atomic"
 	"testing"
 	"time"
 )
@@ -14,11 +15,15 @@ import (
 type labStartup struct {
 	ready chan struct{}
 	tail  []byte
+	short atomic.Bool
 }
 
 func (l *labStartup) Write(p []byte) (int, error) {
 	select {
 	case <-l.ready:
+		if bytes.Contains(p, []byte("bad request size")) {
+			l.short.Store(true)
+		}
 		return len(p), nil
 	default:
 	}
@@ -37,6 +42,11 @@ func (l *labStartup) Write(p []byte) (int, error) {
 func startLabServer(t *testing.T, cmd *exec.Cmd) {
 	t.Helper()
 	report := &labStartup{ready: make(chan struct{})}
+	t.Cleanup(func() {
+		if report.short.Load() {
+			t.Error("reference server reported a short protocol header")
+		}
+	})
 	// os/exec serializes writes when Stdout and Stderr share the same writer.
 	cmd.Stdout, cmd.Stderr = report, report
 	if err := cmd.Start(); err != nil {

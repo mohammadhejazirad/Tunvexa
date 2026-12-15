@@ -42,6 +42,18 @@ The installed CLI controls only tunvexad.service through the local systemd user 
 
 This service starts idle. Its lifetime after the last SSH logout depends on the system administrator's user-manager policy. The [systemd guest](../scripts/systemd-vm.py) exercised activation, reboot, automatic restart and removal under an explicitly started user manager. The ordinary installer test starts the daemon directly. Neither experiment covers logind, lingering, PAM or session-specific distribution defaults.
 
+## Alpine OpenRC user service
+
+The [internal Alpine package](packaging.md#openrc-user-manager) supplies a separate OpenRC service for its packaged executable. An administrator must provide a working OpenRC user session and private XDG_RUNTIME_DIR. With OpenRC 0.64.3 and the verified package installed, run the following under your ordinary account.
+
+```sh
+rc-service --user tunvexad start
+tunvexa service status --json
+rc-service --user tunvexad status
+```
+
+Use `rc-update --user add tunvexad default` only if you want the service in the user's default runlevel. Before uninstalling, run `rc-service --user tunvexad stop` and, if enabled, `rc-update --user del tunvexad default`. The user service has a bounded restart policy. A restart returns the daemon to idle. The current APK is unsigned and reserved for isolated testing.
+
 ## Repair or uninstall
 
 Disconnect sessions and close installed dashboards. If you use the systemd user service, run `"$app" service stop --user --yes` and `"$app" service disable --user --yes` before uninstalling. Stop any manually started daemon. To repair, use the original trusted portable build. Replacement exchanges the staged directory and installed directory atomically. It retains a verified optional Xray. Stop on unexpected files and investigate before retrying.

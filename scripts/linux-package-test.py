@@ -101,6 +101,14 @@ def sign_for_guest(package, private):
     return gzip.compress(header.tobuf() + signed.ljust((len(signed)+511)//512*512, b"\0")) + raw
 
 
+OPENRC = {
+    "busybox-ifupdown-1.38.0-r9.apk": "8f3ebd609af5fe68e5f46fc41e1656a5b1e0ba84a845638d2b6127fb199d4e87",
+    "libcap2-2.78-r1.apk": "8631839ce731173f4071578c685abfe175d71045a2aa48b359905b5f08e63192",
+    "openrc-0.64.3-r1.apk": "329fe8d18b442311839e68da1759561908cface8f45a6f61edbe409321bda867",
+    "openrc-user-0.64.3-r1.apk": "66307a4b3f0a9057b9e8c25e406a8e4fb07922a7e09fa98cd05cce306f1641ef",
+}
+
+
 def alpine(work, out, package, inputs, kernel):
     base = inputs / "base.tgz"
     public = inputs / "ncopa.asc"
@@ -115,6 +123,16 @@ def alpine(work, out, package, inputs, kernel):
     root.mkdir()
     sp.run(["tar", "--extract", "--gzip", "--no-same-owner", "--same-permissions",
             "--file", base, "--directory", root], check=True)
+    if os.environ.get("TVX_OPENRC_LAB"):
+        packages = root / "rc-packages"
+        packages.mkdir()
+        for name, expected in OPENRC.items():
+            src = Path(os.environ["TVX_OPENRC_LAB"]) / name
+            if digest(src) != expected:
+                sys.exit("Unexpected OpenRC lab input")
+            shutil.copyfile(src, packages / name)
+        shutil.copyfile("scripts/openrc-guest.sh", root / "openrc-guest.sh")
+        (root / "openrc-guest.sh").chmod(0o755)
     private = work / "lab-key"
     sp.run(["openssl", "genrsa", "-out", private, "3072"], check=True)
     sp.run(["openssl", "rsa", "-in", private, "-pubout", "-out", root / "etc/apk/keys/tunvexa-lab.rsa.pub"],
@@ -131,7 +149,14 @@ def alpine(work, out, package, inputs, kernel):
         (root / file).chmod(0o755)
     (root / "init").write_text(r"""#!/bin/sh
 set -eu
-trap 'tail -20 /results 2>/dev/null || true; echo TVX_APK_FAIL; poweroff -f' EXIT
+report_failure() {
+    if [ -f /results ]; then
+        grep -E 'FAIL|SKIP|_test.go:[0-9]+:' /results | tail -25
+    fi
+    echo TVX_APK_FAIL
+    poweroff -f
+}
+trap report_failure EXIT
 export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 mount -t proc proc /proc
 mount -t sysfs sys /sys
@@ -158,6 +183,7 @@ for x in one two; do
     esac
     su lab -c 'tunvexa engines verify'
     test -f /usr/lib/systemd/user/tunvexad.service
+    test -x /etc/user/init.d/tunvexad
 done
 apk --no-network --no-progress fix --reinstall tunvexa-internal
 su lab -c 'tunvexa engines verify'
@@ -169,7 +195,17 @@ test "$(grep -c '/udp4 (' /results)" = 22
 test "$(grep -c '/ipv6-origin (' /results)" = 24
 grep -E 'TestTLSLab/.*(wrong-host|wrong-password|wrong-key).*[(]' /results
 echo 'PASS Alpine 26 duplex, 26 reconnect, 22 UDP and 24 IPv6 origin cases'
+if [ -d /rc-packages ]; then
+    apk --no-network verify /rc-packages/*.apk
+    apk --no-network --no-progress add /rc-packages/*.apk
+    openrc --version
+    mkdir -p /run/lab
+    chown lab:lab /run/lab
+    chmod 700 /run/lab
+    su lab -c /openrc-guest.sh
+fi
 apk --no-network --no-progress del tunvexa-internal
+test ! -e /etc/user/init.d/tunvexad
 test ! -L /usr/bin/tunvexa
 test ! -e /usr/lib/tunvexa
 test ! -f /usr/lib/systemd/user/tunvexad.service
@@ -195,8 +231,10 @@ poweroff -f
                   cwd=work, stdin=sp.DEVNULL, capture_output=True, timeout=110)
     output = (proc.stdout + proc.stderr).decode(errors="replace").replace("\r", "")
     print(output[-4000:])
-    if proc.returncode or "TVX_APK_PASS" not in output:
+    if proc.returncode or "TVX_APK_PASS" not in output or "TVX_APK_FAIL" in output:
         sys.exit("Alpine guest failed")
+    if os.environ.get("TVX_OPENRC_LAB") and "PASS OpenRC manual restart, stop and disable" not in output:
+        sys.exit("OpenRC service checks missing")
 
 
 if __name__ == "__main__":
