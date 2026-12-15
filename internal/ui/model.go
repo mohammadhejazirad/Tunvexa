@@ -212,6 +212,12 @@ func (m *model) connect() tea.Cmd {
 		m.notice = "Select a profile first."
 		return nil
 	}
+	for _, p := range m.list.Profiles {
+		if p.ID == id && (p.Protocol == "anyconnect" || p.Protocol == "wireguard" || p.Protocol == "openvpn") {
+			m.notice = app.ErrNative.Message
+			return nil
+		}
+	}
 	if m.runtime.Probe == "" {
 		return m.ask(probe)
 	}

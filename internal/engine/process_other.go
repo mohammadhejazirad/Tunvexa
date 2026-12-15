@@ -25,3 +25,5 @@ func Reconnect(string) (State, error)              { return State{}, unavailable
 func VerifyWireGuard(context.Context, string) error { return unavailable }
 
 func verifyOpenVPN() bool { return false }
+
+func verifyOpenConnect() bool { return false }

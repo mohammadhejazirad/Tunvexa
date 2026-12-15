@@ -21,3 +21,16 @@ The optional tool used on Ubuntu resolute amd64 came from the [Ubuntu archive](h
 ## OpenVPN lab
 
 Used the Ubuntu resolute amd64 OpenVPN package 2.7.0-1ubuntu1.4 with OpenSSL 3.5.5. The installed /usr/sbin/openvpn measured 998,240 bytes and SHA-256 `06d101129eec1816fe2f79910c292a33da2779e06e073dbc4de295ad6dc93ff6`. The client used a byte-identical private copy inside an isolated UID namespace. This local distribution build differs from the upstream 2.7.10 research baseline. Library provenance and distribution security backports require separate review. No copy is distributed.
+
+## OpenConnect TLS lab
+
+Ubuntu resolute OpenConnect 9.12-3.3, 71,984 bytes, SHA-256 `bbb9f251b871b641a27f5138bd1a63fff379dac802f3a0c54c1eb810adc0463d`, used GnuTLS 3.8.12. The lab paired it with ocserv 1.3.0-3 inside an ephemeral KVM guest. Verified each package against the local Ubuntu apt index before extracting it. Additional libraries came from the local distribution. The VM used the matching veth module and a kernel obtained from the Ubuntu archive. Its root image and ephemeral credentials are discarded. No third-party lab binaries ship with Tunvexa.
+
+| Ubuntu amd64 package | SHA-256 |
+|---|---|
+| linux-image-7.0.0-48-generic 7.0.0-48.48 | `2dbea377706d1344c0bd9e98d094356e9698311bdc4d7b0aa457b42417e7d109` |
+| ocserv 1.3.0-3 | `092406e020a43aa4df3bffedac48f88cc9908055521301229f52bbbd3bb7b861` |
+| libev4t64 4.33-2.1build2 | `b69dd50df7ac1dfc5c67f44e825944e2aa76eaacbc270a996d2790f188fe8568` |
+| libradcli4 1.2.11-1build4 | `944ec0d047d8b8828adffbb6d11e81389cc2a603b4d32cabfd6c4a822bb929c1` |
+| liboath0t64 2.6.14-1 | `02068926afc4964d342970d578d18395be4a5b95eb5329fedd55a407377a27a3` |
+| libprotobuf-c1 1.5.1-1ubuntu2 | `7770083b0a5a7524c04327acbe8101498228df713f7e4f7532bce55f92287095` |

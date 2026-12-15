@@ -17,6 +17,6 @@ func Inventory(ctx context.Context, core string) []Component {
 		{"wireguard-tools", WGVersion, VerifyWireGuard(ctx, "/usr/bin/wg") == nil, "Linux network lab only"},
 		{"Xray-core", "", false, "Adapter unavailable"},
 		{"OpenVPN", "2.7.0-1ubuntu1.4", verifyOpenVPN(), "Linux network lab only"},
-		{"OpenConnect", "", false, "Adapter unavailable"},
+		{"OpenConnect", "9.12-3.3", verifyOpenConnect(), "AnyConnect TLS lab only"},
 	}
 }

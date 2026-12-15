@@ -91,7 +91,7 @@ func (s Store) Clone(id, label string) (domain.Profile, error) {
 			copy.Created = time.Now().UTC()
 			copy.Updated = copy.Created
 			copy.Favorite = false
-			st.Records = append(st.Records, record{Meta: copy, Out: r.Out, WG: r.WG, OVPN: r.OVPN})
+			st.Records = append(st.Records, record{Meta: copy, Out: r.Out, WG: r.WG, OVPN: r.OVPN, OC: r.OC})
 			return nil
 		}
 		return missing
@@ -120,6 +120,7 @@ func (s Store) Replace(id string, data []byte, format string) error {
 			if r.Meta.Source != "" {
 				return domain.Fail(domain.Policy, "Subscription profiles are managed by the source. Clone to edit a local copy.")
 			}
+			r.OC = nil
 			r.WG = nil
 			r.OVPN = nil
 			r.Out = n.Out

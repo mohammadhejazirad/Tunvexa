@@ -9,6 +9,7 @@ import (
 	"slices"
 	"time"
 
+	"tunvexa/internal/anyconnect"
 	"tunvexa/internal/domain"
 	"tunvexa/internal/profiles"
 	"tunvexa/internal/storage"
@@ -20,8 +21,9 @@ type Store struct {
 	Pass []byte
 }
 type record struct {
-	OVPN     []byte            `json:",omitempty"`
-	WG       *wireguard.Config `json:",omitempty"`
+	OC       *anyconnect.Profile `json:",omitempty"`
+	OVPN     []byte              `json:",omitempty"`
+	WG       *wireguard.Config   `json:",omitempty"`
 	Meta     domain.Profile
 	Out      profiles.Outbound
 	Override string
@@ -89,7 +91,7 @@ func (s Store) Resolve(id string) (out profiles.Outbound, err error) {
 				if err := state.usable(r.Meta); err != nil {
 					return err
 				}
-				if r.WG != nil || len(r.OVPN) > 0 {
+				if r.OC != nil || r.WG != nil || len(r.OVPN) > 0 {
 					return ErrNative
 				}
 				out = r.Out

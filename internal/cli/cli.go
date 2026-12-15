@@ -62,7 +62,7 @@ tunvexa [options] [command]
   exec -- COMMAND [ARG...]
 
   --format F                   auto, uri, base64, clash, sing-box or xray
-                               wireguard or openvpn for local profiles only
+                               wireguard, openvpn or anyconnect for local profiles
   --portable --data-dir DIR    Private workspace, required for portable mode
   --passphrase-file PATH       Private file for automation, 12-4096 bytes
   --core PATH                  Absolute path to the locked tunvexa-core executable
@@ -537,7 +537,7 @@ func (o *options) manage(ctx context.Context) (any, error) {
 			if act == "edit" {
 				return "Saved profile updated. Existing sessions keep their original settings.", o.Store.Replace(id, b, o.flags["format"])
 			}
-			if act == "add" && o.flags["format"] != "wireguard" && o.flags["format"] != "openvpn" {
+			if act == "add" && o.flags["format"] != "wireguard" && o.flags["format"] != "openvpn" && o.flags["format"] != "anyconnect" {
 				nodes, e := profiles.ParseAs(b, o.flags["format"])
 				if e != nil {
 					return nil, e

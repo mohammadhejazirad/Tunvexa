@@ -94,3 +94,11 @@ Use `--listen ::1` for IPv6 loopback or keep IPv4 loopback. `--mixed-port 10808`
 ## Local OpenVPN files
 
 `profiles import --format openvpn --file "$config"` requires an inline client profile. The reviewed subset accepts client, dev tun, proto udp or tcp-client, a numeric remote and port, remote-cert-tls server, verify-x509-name with an exact name, optional nobind and inline ca, cert, key and optional auth-user-pass blocks. External file paths, scripts, plugins and imported management directives are refused. Credentials are encrypted in the vault. The Linux client adapter has only been exercised inside the network lab.
+
+## AnyConnect TLS profiles
+
+Use `profiles import --format anyconnect --file "$config"` with a private JSON object. The allowlist is `server` (HTTPS with an explicit numeric address and port), `username`, `password` and optional `authgroup`. Do not put credentials in the command line. The adapter is restricted to the isolated TLS lab with OpenConnect. DTLS, MFA, SSO, posture assessment and vendor-specific gateways have no acceptance result.
+
+## Batch measurements
+
+`profiles batch --group "$group" --probe "$probe"` tests a group of up to 64 profiles, four at a time. Each attempt starts its own authenticated ephemeral mixed listener. A result contains either timings and a verification timestamp or a redacted error. Inspect each entry even when the batch command succeeds. No alternative profile is selected.

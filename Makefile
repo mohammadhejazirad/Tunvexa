@@ -96,3 +96,10 @@ network-openvpn: build
 	go test -c -o "$(OUT)/network.test" ./internal/network
 	go test -c -o "$(OUT)/engine.test" ./internal/engine
 	TVX_OVPN=1 python3 scripts/network-test.py "$(OUT)"
+
+.PHONY: network-oc
+network-oc:
+	test -n "$(OC_LAB)"
+	@umask 077 && mkdir -p "$(OUT)"
+	CGO_ENABLED=0 go test -c -o "$(OUT)/oc.test" ./internal/engine
+	python3 scripts/ocserv-vm.py "$(OUT)/oc.test" "$(OC_LAB)"

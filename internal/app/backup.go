@@ -51,6 +51,13 @@ func validate(state *snapshot) error {
 		if !validLabels(p.Groups) || !validLabels(p.Tags) || p.ID == "" || ids[p.ID] || !sources[p.Source] || !domain.Text(p.ID+p.Label+p.Transport+p.Protocol+r.Override) {
 			return malformed
 		}
+		if r.OC != nil {
+			if len(r.OVPN) > 0 || r.WG != nil || r.OC.Validate() != nil || p.Protocol != "anyconnect" || p.Transport != "tcp" || !p.TLS || p.Source != "" || !reflect.DeepEqual(r.Out, profiles.Outbound{}) {
+				return malformed
+			}
+			ids[p.ID] = true
+			continue
+		}
 		if len(r.OVPN) > 0 {
 			item, e := localProfile(r.OVPN, "openvpn")
 			if e != nil || p.Protocol != item.Meta.Protocol || p.Transport != item.Meta.Transport || !p.TLS || p.Source != "" || r.WG != nil || !reflect.DeepEqual(r.Out, profiles.Outbound{}) {

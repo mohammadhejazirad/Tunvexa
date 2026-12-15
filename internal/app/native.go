@@ -6,6 +6,7 @@ import (
 	"reflect"
 	"time"
 
+	"tunvexa/internal/anyconnect"
 	"tunvexa/internal/domain"
 	"tunvexa/internal/openvpn"
 	"tunvexa/internal/wireguard"
@@ -13,10 +14,18 @@ import (
 
 var ErrNative = domain.Fail(domain.Unsupported, "This profile requires a native tunnel adapter. Proxy Mode is unavailable.")
 
-func native(format string) bool { return format == "wireguard" || format == "openvpn" }
+func native(format string) bool {
+	return format == "anyconnect" || format == "wireguard" || format == "openvpn"
+}
 
 func localProfile(b []byte, format string) (record, error) {
 	switch format {
+	case "anyconnect":
+		c, e := anyconnect.Parse(b)
+		if e != nil {
+			return record{}, e
+		}
+		return record{Meta: domain.Profile{Protocol: format, Label: "AnyConnect", Transport: "tcp", TLS: true}, OC: &c}, nil
 	case "wireguard":
 		c, e := wireguard.Parse(b)
 		if e != nil {
@@ -42,7 +51,7 @@ func (s Store) importNative(b []byte, dry bool, group, format string) (Diff, err
 	}
 	e = s.transaction(!dry, func(st *snapshot) error {
 		for _, r := range st.Records {
-			if r.Meta.Protocol == format && reflect.DeepEqual(r.WG, item.WG) && bytes.Equal(r.OVPN, item.OVPN) {
+			if r.Meta.Protocol == format && reflect.DeepEqual(r.OC, item.OC) && reflect.DeepEqual(r.WG, item.WG) && bytes.Equal(r.OVPN, item.OVPN) {
 				d.Duplicates++
 				return nil
 			}
