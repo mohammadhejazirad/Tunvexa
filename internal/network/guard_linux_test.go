@@ -122,7 +122,11 @@ func TestNamespaceGuard(t *testing.T) {
 		p.Include = []netip.Prefix{netip.MustParsePrefix("198.18.1.0/24"), netip.MustParsePrefix("2001:db8:1::/64")}
 	}
 	e = Watch(dir, p, c.(*net.UnixConn))
-	if mode == "timeout" || mode == "eof" || mode == "gateway" || mode == "dns" || mode == "ssh-loss" || mode == "link-down" || mode == "address" || mode == "foreign-rule" {
+	if mode == "blocked-restart" {
+		if !errors.Is(e, conflict) {
+			t.Fatal("expected blocked restart", e)
+		}
+	} else if mode == "timeout" || mode == "eof" || mode == "gateway" || mode == "dns" || mode == "ssh-loss" || mode == "link-down" || mode == "address" || mode == "foreign-rule" {
 		if !errors.Is(e, unsafeNetwork) {
 			t.Fatal("expected revoked lease", e)
 		}

@@ -575,7 +575,7 @@ def run(out, root, children):
             durable.mkdir(mode=0o700)
 
     def guard(mode, channel):
-        folder = durable if boot_case == "interrupt" or boot_case and mode == "reject-journal" else root
+        folder = durable if boot_case else root
         env = dict(os.environ, TVX_TRIAL=mode, TVX_FD=str(channel.fileno()), TVX_LAB_DIR=str(folder))
         return start(out / "network.test", "-test.run=^TestNamespaceGuard$", env=env,
                      pass_fds=(channel.fileno(),))
@@ -603,7 +603,38 @@ def run(out, root, children):
         assert journal.read_bytes() == previous and snapshot() == before
         heartbeat(session)
         stop(ssh())
-        print("PASS stale boot journal rejected and retained, no old policy, independent SSH", flush=True)
+        archive = durable / (prior["Generation"] + ".json")
+
+        def blocked():
+            unchanged, state = journal.read_bytes(), snapshot()
+            with socket.socket(socket.AF_UNIX) as ctl:
+                assert guard("blocked-restart", ctl).wait(timeout=8) == 0
+            assert snapshot() == state and journal.read_bytes() == unchanged
+            heartbeat(session)
+
+        # Preflight and archival must both fail closed. Only the harness
+        # removes its own conflicts, within the disposable guest namespace.
+        nft("add", "table", "inet", prior["Generation"])
+        blocked()
+        nft("delete", "table", "inet", prior["Generation"])
+        ip("-6", "rule", "add", "priority", "18100", "table", "50721")
+        blocked()
+        ip("-6", "rule", "del", "priority", "18100", "table", "50721")
+        archive.write_bytes(b"reserved")
+        blocked()
+        assert archive.read_bytes() == b"reserved"
+        archive.unlink()
+        for modified in [previous[:-1], previous.replace(prior["Boot"].strip().encode(), b"invalid-boot"),
+                         previous.replace(prior["FirewallDigest"].encode(), b""),
+                         previous.replace(prior["Boot"].strip().encode(),
+                                          Path("/proc/sys/kernel/random/boot_id").read_bytes().strip())]:
+            assert modified != previous
+            journal.write_bytes(modified)
+            blocked()
+            assert not archive.exists()
+        journal.write_bytes(previous)
+        assert snapshot() == before
+        print("PASS stale rollback, stale firewall, rule, occupied archive and invalid journals refused", flush=True)
     trials = [*outbounds, "timeout", "eof", "gateway", "dns", "link-down", "address", "foreign-rule",
               "ssh-loss", "recover-kill", "conflict"]
     for trial in (["full"] if boot_case else trials):
@@ -614,6 +645,12 @@ def run(out, root, children):
             control.close()
             msg, ancillary, _, _ = ctl.recvmsg(1, socket.CMSG_SPACE(4))
             assert msg == b"\x01" and ancillary, (trial, lease.poll())
+            if boot_case == "recover":
+                assert archive.read_bytes() == previous and archive.stat().st_mode & 0o777 == 0o600
+                active = json.loads(journal.read_bytes())
+                assert active["Boot"] == Path("/proc/sys/kernel/random/boot_id").read_text()
+                assert active["Generation"] != prior["Generation"]
+                print("PASS same workspace, previous lease archived intact, fresh boot and generation", flush=True)
             fd = array.array("i", ancillary[0][2])[0]
             assert ip("-j", "route", "get", DNS).find(b"tvx0") >= 0
             assert ip("-j", "-6", "route", "get", AAAA).find(b"tvx0") >= 0
@@ -751,7 +788,9 @@ def run(out, root, children):
                 print("PASS foreign chain detected, journal and policy retained", flush=True)
                 break
             else:
-                assert not (root / "network.json").exists()
+                assert not ((durable if boot_case else root) / "network.json").exists()
+                if boot_case == "recover":
+                    assert archive.read_bytes() == previous
             assert snapshot() == before and b"tvx0" not in ip("-j", "link", "show")
             heartbeat(session)
             for dest in probes:

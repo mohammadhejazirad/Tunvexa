@@ -158,7 +158,7 @@ func preflight(p Policy) (*lease, error) {
 		return nil, unsafeNetwork
 	}
 	boot, e := os.ReadFile("/proc/sys/kernel/random/boot_id")
-	if e != nil || len(boot) != 37 {
+	if e != nil || !bootID.Match(boot) {
 		return nil, unsafeNetwork
 	}
 	l.Boot = string(boot)
@@ -592,18 +592,9 @@ func Recover(dir string) error {
 		return e
 	}
 	defer lock.Close()
-	path := filepath.Join(dir, journal)
-	if _, e := os.Lstat(path); os.IsNotExist(e) {
-		return nil
-	}
-	b, e := storage.ReadPrivate(path, 16<<20)
-	var l lease
-	if e != nil || json.Unmarshal(b, &l) != nil {
-		return conflict
-	}
-	canonical, e := json.Marshal(l)
-	if e != nil || !bytes.Equal(canonical, b) {
-		return conflict
+	l, e := loadLease(dir)
+	if e != nil || l == nil {
+		return e
 	}
 	return l.rollback(dir)
 }
@@ -619,12 +610,18 @@ func Watch(dir string, p Policy, control *net.UnixConn) (err error) {
 		return e
 	}
 	defer lock.Close()
-	if _, e = os.Lstat(filepath.Join(dir, journal)); !os.IsNotExist(e) {
-		return conflict
+	previous, e := loadLease(dir)
+	if e != nil {
+		return e
 	}
 	l, e := preflight(p)
 	if e != nil {
 		return fmt.Errorf("preflight: %w", e)
+	}
+	if previous != nil {
+		if e = l.archivePrevious(dir, previous); e != nil {
+			return e
+		}
 	}
 	if e = l.save(dir); e != nil {
 		return e

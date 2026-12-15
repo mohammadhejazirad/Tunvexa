@@ -34,7 +34,7 @@ A checked item represents a narrow development result. Every gate remains open u
 
 - [x] Use isolated Linux namespaces for nine full or split cases, dual-stack traffic and IPv4 DNS routing policy, MTU, main table preservation, leak probes, custom-port SSH continuity and fresh logins. Restart workers and recheck payloads.
 - [x] Test watchdog timeout, EOF, management loss, gateway, address, policy, link and resolver drift, corrupt journal, watchdog death, repeated recovery and foreign nftables mutation. Repeat the network suite inside KVM and verify a live full tunnel after a brief deep sleep.
-- [x] Reboot an isolated VM during a confirmed TUN lease. Check stale journal rejection, absence of inherited kernel state, fresh SSH and a full data path in a separate clean workspace.
+- [x] Reboot an isolated VM during a confirmed TUN lease. Reject stale rollback and conflicting state. Verify unchanged archive bytes, fresh SSH and a new full data path in the original workspace.
 - [ ] Test least-privilege service installation, driver identity, default owner exclusivity, full and split policies, IPv4/IPv6, MTU, endpoint exclusion, management route discovery, DNS, firewall and leak read-back.
 - [ ] Confirm an independent rollback watchdog and owner-aware recovery across SSH loss, stale generation, concurrent changes, crash, suspend, reboot, interface change and failed reconnect. Use disposable VMs with out-of-band consoles. Never test route replacement on an unmanaged remote host.
 
