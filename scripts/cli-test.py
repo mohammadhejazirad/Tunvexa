@@ -138,9 +138,13 @@ proxy-groups:
                     str(http_port), "--socks-port", str(socks))["state"] == "Disconnected"
         local = call("profiles", "clone", identifier, "--name", "Batch second")["id"]
         call("profiles", "group", local, "--name", "Team")
-        samples = call("profiles", "batch", "--group", "Team", "--probe", url)
-        assert [s["profile_id"] for s in samples] == [members[0]["id"], local]
-        assert all(s["verified_at"] and s["timings"]["http_connect"]["tls_us"] > 0 for s in samples)
+        for _ in range(10):
+            samples = call("profiles", "batch", "--group", "Team", "--probe", url)
+            assert [s["profile_id"] for s in samples] == [members[0]["id"], local]
+            for sample in samples:
+                if "error" in sample:
+                    raise RuntimeError("Batch probe failed", sample["error"])
+                assert sample["verified_at"] and sample["timings"]["http_connect"]["tls_us"] > 0
         call("profiles", "delete", local, "--yes")
         print("PASS concurrent authenticated probes of subscription and local profiles")
         call("subs", "remove", sid, "--yes")
@@ -308,11 +312,48 @@ sys.stdout.buffer.write(conn.getresponse().read())
                     transfer(port, user)
                 return 8 * len(large) / (time.monotonic() - start) / 1e6
 
-            direct, managed = [], []
-            for _ in range(5):
-                direct.append(speed(remote_port, "lab"))
-                managed.append(speed(http_port))
-            print(f"Median HTTPS MB/s upstream={median(direct):.2f} managed={median(managed):.2f}", flush=True)
+            # Compare identical two-hop paths. The original one-hop upstream
+            # sample is still useful to quantify the cost of the extra proxy.
+            baseline_port = free_ports()[0]
+            standard = {"inbounds": [{"type": "http", "listen": HOST, "listen_port": baseline_port}],
+                        "outbounds": [{"type": "http", "server": HOST, "server_port": remote_port,
+                                       "username": "lab", "password": password}]}
+            baseline = subprocess.Popen([server, "run", "-c", "stdin"], cwd=directory,
+                                        stdin=subprocess.PIPE, stdout=subprocess.DEVNULL,
+                                        stderr=subprocess.DEVNULL)
+            try:
+                baseline.stdin.write(json.dumps(standard).encode())
+                baseline.stdin.close()
+                for _ in range(50):
+                    if baseline.poll() is not None:
+                        raise RuntimeError("Reference server stopped")
+                    try:
+                        with socket.create_connection((HOST, baseline_port), timeout=.5):
+                            break
+                    except ConnectionRefusedError:
+                        time.sleep(.05)
+                else:
+                    raise TimeoutError("Reference server did not start")
+                paths = [(remote_port, "lab"), (baseline_port, None), (http_port, None)]
+                rates = [[], [], []]
+                for port, user in paths:
+                    transfer(port, user)
+                for i in range(12):
+                    # Rotate path order to distribute scheduling and warm cache effects.
+                    for k in range(3):
+                        j = (i+k) % 3
+                        rates[j].append(speed(*paths[j]))
+                single, stock, managed = map(median, rates)
+                print(f"Median HTTPS MB/s one-hop={single:.2f} upstream-core={stock:.2f} "
+                      f"managed={managed:.2f} overhead={100*(1-managed/stock):.2f}%", flush=True)
+                print("HTTPS MB/s samples", [[round(num, 2) for num in path] for path in rates], flush=True)
+            finally:
+                baseline.terminate()
+                try:
+                    baseline.wait(timeout=4)
+                except subprocess.TimeoutExpired:
+                    baseline.kill()
+                    baseline.wait()
             started = time.monotonic()
             deadline = started + duration
             restart_at = started + 1800
