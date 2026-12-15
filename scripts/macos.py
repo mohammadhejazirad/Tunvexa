@@ -5,6 +5,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import plistlib
 import shutil
 import stat
 import struct
@@ -67,7 +68,65 @@ def stage(folder, build, arch):
     return validate(folder, arch)
 
 
-def build_pkg(root, out, arch, size):
+def check_controller(folder, arch):
+    output = sp.check_output([folder / "tunvexa", "version", "--json"], timeout=8)
+    data = json.loads(output)
+    if not data["ok"] or data["data"]["os"] != "darwin" or data["data"]["arch"] != arch:
+        raise ValueError("Controller version check failed")
+
+
+def check_payload(folder, root, arch, size):
+    if not stat.S_ISDIR(folder.lstat().st_mode) or validate(folder, arch) != size:
+        raise ValueError("Invalid package directory")
+    if any(digest(folder / p.name) != digest(p) for p in root.iterdir()):
+        raise ValueError("Package differs from the staged files")
+
+
+def trial(package, root, arch, size):
+    if (platform.system() != "Darwin" or platform.machine() != CPUS[arch][1]
+            or os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"
+            or os.environ.get("GITHUB_ACTIONS") != "true" or os.geteuid() == 0):
+        raise RuntimeError("Installation requires a matching disposable hosted Apple runner")
+    target = Path(LOCATION)
+    pkgutil = "/usr/sbin/pkgutil"
+    sudo = ["/usr/bin/sudo", "-n"]
+
+    def require_clean():
+        receipts = sp.check_output([pkgutil, "--pkgs"], timeout=30, text=True).splitlines()
+        if os.path.lexists(target) or IDENTIFIER in receipts or target.resolve() != target:
+            raise RuntimeError("Unexpected installation path or existing receipt")
+
+    require_clean()
+    expected = digest(package)
+    for action in ("install", "repair"):
+        if digest(package) != expected:
+            raise ValueError("Package changed during trial")
+        sp.run(sudo + ["/usr/sbin/installer", "-pkg", package, "-target", "/"],
+               check=True, timeout=120)
+        receipt = plistlib.loads(sp.check_output([pkgutil, "--pkg-info-plist", IDENTIFIER], timeout=15))
+        if (receipt.get("pkgid") != IDENTIFIER or receipt.get("pkg-version") != VERSION
+                or receipt.get("install-location", "").strip("/") != LOCATION.strip("/")):
+            raise ValueError("Installed receipt mismatch")
+        check_payload(target, root, arch, size)
+        for path in [target, *target.iterdir()]:
+            info = path.lstat()
+            if info.st_uid != 0 or info.st_mode & 0o022:
+                raise ValueError("Unsafe installed ownership or permissions")
+        check_controller(target, arch)
+        print("PASS native Apple", arch, action)
+        if action == "install":
+            sp.run(sudo + ["/bin/rm", target / "tunvexa-core"], check=True, timeout=10)
+            if os.path.lexists(target / "tunvexa-core"):
+                raise ValueError("Repair precondition failed")
+    # pkgutil --forget alone leaves the files behind. Remove only verified paths.
+    sp.run(sudo + ["/bin/rm", *(target / p for p in BINS + DOCS)], check=True, timeout=10)
+    sp.run(sudo + ["/bin/rmdir", target], check=True, timeout=10)
+    sp.run(sudo + [pkgutil, "--forget", IDENTIFIER], check=True, timeout=30)
+    require_clean()
+    print("PASS native Apple", arch, "file and receipt removal")
+
+
+def build_pkg(root, out, arch, size, install=False):
     if platform.system() != "Darwin" or platform.machine() != CPUS[arch][1]:
         raise RuntimeError("The package requires an Apple runner matching its target")
     name = f"internal-darwin-{arch}.pkg"
@@ -85,12 +144,10 @@ def build_pkg(root, out, arch, size):
     if info.find("scripts") is not None or (expanded / "Scripts").exists():
         raise ValueError("Installation scripts are forbidden")
     payload = expanded / "Payload"
-    if validate(payload, arch) != size or any(digest(payload / p.name) != digest(p) for p in root.iterdir()):
-        raise ValueError("Extracted package differs from the staged files")
-    output = sp.check_output([payload / "tunvexa", "version", "--json"], timeout=8)
-    data = json.loads(output)
-    if not data["ok"] or data["data"]["os"] != "darwin" or data["data"]["arch"] != arch:
-        raise ValueError("Controller version check failed")
+    check_payload(payload, root, arch, size)
+    check_controller(payload, arch)
+    if install:
+        trial(package, root, arch, size)
     out.mkdir(mode=0o700, exist_ok=True)
     result = dict(package=package.stat().st_size, payload=size, sha256=digest(package), target="darwin-" + arch)
     shutil.copyfile(package, out / name)
@@ -103,7 +160,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", type=Path)
     parser.add_argument("arch", choices=CPUS)
-    parser.add_argument("--stage-only", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--stage-only", action="store_true")
+    mode.add_argument("--hosted-install-test", action="store_true")
     args = parser.parse_args()
     os.umask(0o077)
     build = args.out / "cross" / ("darwin-" + args.arch)
@@ -113,4 +172,4 @@ if __name__ == "__main__":
         if args.stage_only:
             print("Validated Mach-O staging only", args.arch, total)
         else:
-            build_pkg(payload, args.out / ("pkg-" + args.arch), args.arch, total)
+            build_pkg(payload, args.out / ("pkg-" + args.arch), args.arch, total, args.hosted_install_test)
