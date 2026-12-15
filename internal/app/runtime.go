@@ -8,11 +8,13 @@ import (
 	"tunvexa/internal/domain"
 	"tunvexa/internal/engine"
 	"tunvexa/internal/profiles"
+	"tunvexa/internal/storage"
 )
 
 type Runtime struct {
 	Auth        *profiles.LocalAuth
 	Managed     bool
+	Restore     bool
 	Store       Store
 	Core, Probe string
 	Ports       engine.Ports
@@ -40,11 +42,11 @@ func (a Runtime) Doctor() Report {
 	return r
 }
 func (a Runtime) Run(ctx context.Context, id string, dry bool, emit func(engine.State)) error {
-	out, err := a.Store.Resolve(id)
+	out, binding, err := a.connection(id)
 	if err != nil {
 		return err
 	}
-	spec := engine.Spec{Auth: a.Auth, Core: a.Core, Dir: a.Store.Dir, Out: out, Ports: a.Ports, ID: id, Probe: a.Probe}
+	spec := engine.Spec{Binding: binding, Auth: a.Auth, Core: a.Core, Dir: a.Store.Dir, Out: out, Ports: a.Ports, ID: id, Probe: a.Probe}
 	if dry {
 		return spec.Check(ctx)
 	}
@@ -56,9 +58,20 @@ func (a Runtime) Run(ctx context.Context, id string, dry bool, emit func(engine.
 }
 
 func (a Runtime) StartManaged(id string, retry bool) (engine.State, error) {
-	out, err := a.Store.Resolve(id)
+	out, binding, err := a.connection(id)
 	if err != nil {
 		return engine.State{}, err
 	}
-	return engine.StartManaged(engine.Spec{Auth: a.Auth, Dir: a.Store.Dir, Out: out, Ports: a.Ports, ID: id, Probe: a.Probe}, retry)
+	return engine.StartManaged(engine.Spec{Binding: binding, Auth: a.Auth, Dir: a.Store.Dir, Out: out, Ports: a.Ports, ID: id, Probe: a.Probe}, retry)
+}
+
+func (a Runtime) connection(id string) (profiles.Outbound, string, error) {
+	out, binding, err := a.Store.resolveBound(id)
+	if err == nil && a.Restore {
+		intent, e := storage.ReadIntent(a.Store.Dir)
+		if e != nil || !intent.Allow || intent.Binding != binding {
+			return profiles.Outbound{}, "", domain.Fail(domain.Policy, "Restore permission changed. Connect manually.")
+		}
+	}
+	return out, binding, err
 }

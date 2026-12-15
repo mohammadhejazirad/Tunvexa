@@ -220,7 +220,8 @@ func (m *model) submit() tea.Cmd {
 	}
 	return nil
 }
-func (m *model) connect() tea.Cmd {
+func (m *model) connect() tea.Cmd { return m.start(false) }
+func (m *model) start(restore bool) tea.Cmd {
 	id := m.selected()
 	if id == "" {
 		m.notice = "Select a profile first."
@@ -239,47 +240,35 @@ func (m *model) connect() tea.Cmd {
 	if m.runtime.Managed {
 		retry := m.retry
 		return m.work("Requesting managed connection...", func(_ context.Context, a app.Runtime) (string, error) {
-			if e := storage.WriteIntent(a.Store.Dir, "allow"); e != nil {
-				return "", e
-			}
+			a.Restore = restore
 			_, e := a.StartManaged(id, retry)
-			if e == nil {
-				_ = a.Store.RememberSuccess(id)
-			}
 			return "Daemon accepted the request. Check session status.", e
 		})
 	}
 	m.session = true
 	return m.work("Starting proxy...", func(ctx context.Context, r app.Runtime) (string, error) {
-		if e := storage.WriteIntent(r.Store.Dir, "allow"); e != nil {
-			return "", e
-		}
-		err := r.Run(ctx, id, false, func(st engine.State) {
-			if st.Phase == "Connected" {
-				_ = r.Store.RememberSuccess(id)
-			}
-		})
-		if ctx.Err() != nil {
-			_ = storage.WriteIntent(r.Store.Dir, "stop")
-		}
+		r.Restore = restore
+		err := r.Run(ctx, id, false, func(engine.State) {})
 		return "Session ended.", err
 	})
 }
 
 func (m *model) maybeAuto() tea.Cmd {
-	if m.triedAuto || m.locked || m.runtime.Probe == "" || m.state.Phase != "Disconnected" {
+	if m.triedAuto || m.locked || m.state.Phase == "Checking" {
+		return nil
+	}
+	m.triedAuto = true
+	if m.cancel != nil || m.runtime.Probe == "" || m.state.Phase != "Disconnected" {
 		return nil
 	}
 	if m.list.Session.Intent != "allow" || (!m.list.Session.AutoConnect && !m.list.Session.RestoreLast) || m.list.Session.LastOK == "" {
 		return nil
 	}
-	m.triedAuto = true
-	for i, p := range m.list.Profiles {
-		if p.ID == m.list.Session.LastOK {
+	for i, p := range m.items() {
+		if p.ID == m.list.Session.LastOK && !p.Stale {
 			m.page = 1
 			m.row = i
-			m.matches = nil
-			return m.connect()
+			return m.start(true)
 		}
 	}
 	return nil
@@ -360,7 +349,11 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.logEvent(v.Phase)
 		}
 		m.observe(engine.State(v))
-		return m, tea.Tick(time.Second, func(time.Time) tea.Msg { return tick{} })
+		next := tea.Tick(time.Second, func(time.Time) tea.Msg { return tick{} })
+		if cmd := m.maybeAuto(); cmd != nil {
+			return m, tea.Batch(cmd, next)
+		}
+		return m, next
 	case update:
 		m.cancel = nil
 		m.session = false
@@ -377,6 +370,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		} else {
 			m.notice = v.note
 			m.list = v.list
+			if m.locked {
+				if m.theme == "" {
+					m.theme = m.list.Session.Theme
+				}
+				m.fullCols = m.list.Session.Columns == "full"
+			}
 			m.applyFilter()
 			m.locked = false
 			if cmd := m.maybeAuto(); cmd != nil {
@@ -411,7 +410,6 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 				}
 				return m, m.work("Disconnecting...", func(_ context.Context, a app.Runtime) (string, error) {
 					_, e := engine.Status(a.Store.Dir, true)
-					_ = storage.WriteIntent(a.Store.Dir, "stop")
 					return "Disconnected.", e
 				})
 			case "esc", "3", "ctrl+c":
@@ -618,9 +616,6 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if key == "c" && m.page == 0 && m.runtime.Managed && m.state.Daemon && m.state.Phase == "Connected" {
 			return m, m.work("Disconnecting...", func(_ context.Context, a app.Runtime) (string, error) {
 				_, e := engine.Status(a.Store.Dir, true)
-				if e == nil {
-					_ = storage.WriteIntent(a.Store.Dir, "stop")
-				}
 				return "Disconnect requested.", e
 			})
 		}

@@ -150,21 +150,37 @@ func TestIntent(t *testing.T) {
 	if e := os.Chmod(dir, 0700); e != nil {
 		t.Fatal(e)
 	}
-	state, err := ReadIntent(dir)
-	if err != nil || state != "stop" {
-		t.Fatal(err, state)
+	token := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	file := dir + "/intent"
+	check := func(want Intent) {
+		t.Helper()
+		if got, e := ReadIntent(dir); e != nil || got != want {
+			t.Fatal("unexpected restore state", e)
+		}
 	}
-	if e := WriteIntent(dir, "allow"); e != nil {
+	check(Intent{})
+	if e := os.WriteFile(file, []byte("allow\n"), 0600); e != nil {
 		t.Fatal(e)
 	}
-	state, err = ReadIntent(dir)
-	if err != nil || state != "allow" {
-		t.Fatal(err, state)
+	check(Intent{})
+	if WriteIntent(dir, "allow") == nil {
+		t.Fatal("unbound permission accepted")
 	}
-	if e := WriteIntent(dir, "stop"); e != nil {
+	if e := WriteIntent(dir, token); e != nil {
 		t.Fatal(e)
 	}
-	if state, err = ReadIntent(dir); err != nil || state != "stop" {
-		t.Fatal(err, state)
+	check(Intent{true, token})
+	if e := WriteIntent(dir, ""); e != nil {
+		t.Fatal(e)
+	}
+	check(Intent{false, token})
+	if os.Chmod(file, 0644) != nil || WriteIntent(dir, token) == nil {
+		t.Fatal("replaced insecure intent")
+	}
+	if os.Remove(file) != nil || os.Symlink("vault.lock", file) != nil || WriteIntent(dir, token) == nil {
+		t.Fatal("replaced symlink")
+	}
+	if got, e := ReadIntent(dir); e == nil || got.Allow {
+		t.Fatal("unsafe intent")
 	}
 }

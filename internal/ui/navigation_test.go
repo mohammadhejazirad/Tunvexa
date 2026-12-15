@@ -68,3 +68,27 @@ func TestNavigationInspection(t *testing.T) {
 		t.Fatal("clear")
 	}
 }
+
+func TestStartupPreferencesAndRestore(t *testing.T) {
+	m := model{ctx: t.Context(), locked: true, state: engine.State{Phase: "Checking"}}
+	m.runtime.Probe = "https://origin.invalid"
+	m.list.Profiles = []domain.Profile{{ID: "other"}, {ID: "wanted", Favorite: true}}
+	m.list.Session.Intent = "allow"
+	m.list.Session.LastOK = "wanted"
+	m.list.Session.RestoreLast = true
+	m.list.Session.Theme = "light"
+	m.list.Session.Columns = "full"
+	m.favorites = true
+	m.Update(update{list: m.list})
+	if m.session || !m.fullCols || m.theme != "light" {
+		t.Fatal("premature restore or ignored preferences")
+	}
+	m.Update(status(engine.State{Phase: "Disconnected"}))
+	if !m.session || m.selected() != "wanted" || len(m.items()) != 1 {
+		t.Fatal("restore selection changed filter")
+	}
+	m.cancel()
+	if m.maybeAuto() != nil {
+		t.Fatal("repeated automatic restore")
+	}
+}

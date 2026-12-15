@@ -21,7 +21,7 @@ func TestStrictLocalControl(t *testing.T) {
 	var counters atomic.Pointer[Traffic]
 	var cancels atomic.Int32
 	state.Store(State{ID: "test", Phase: "Validating", Ports: Ports{SOCKS: 10808, HTTP: 10809}})
-	stop, err := serve(dir, &state, &counters, func() { cancels.Add(1) })
+	stop, err := serve(dir, &state, &counters, func() error { cancels.Add(1); return nil })
 	if err != nil {
 		t.Fatal(err)
 	}

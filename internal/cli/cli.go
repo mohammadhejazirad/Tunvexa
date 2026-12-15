@@ -445,9 +445,6 @@ func Main(ctx context.Context, args []string) int {
 	case "status", "disconnect":
 		for {
 			state, e := engine.Status(o.Store.Dir, cmd == "disconnect")
-			if cmd == "disconnect" && e == nil {
-				_ = storage.WriteIntent(o.Store.Dir, "stop")
-			}
 			code := o.output(state, e)
 			if e != nil || !o.has("watch") || cmd != "status" {
 				return code
@@ -495,30 +492,15 @@ func Main(ctx context.Context, args []string) int {
 		if e := o.unlock(); e != nil {
 			return o.output(nil, e)
 		}
-		if !o.has("dry-run") {
-			if e := storage.WriteIntent(o.Store.Dir, "allow"); e != nil {
-				return o.output(nil, e)
-			}
-		}
 		if o.Managed {
-			st, e := o.StartManaged(id, o.has("auto-reconnect"))
-			if e == nil {
-				_ = o.Store.RememberSuccess(id)
-			}
-			return o.output(st, e)
+			return o.output(o.StartManaged(id, o.has("auto-reconnect")))
 		}
 		e := o.Run(ctx, id, o.has("dry-run"), func(st engine.State) {
-			if st.Phase == "Connected" {
-				_ = o.Store.RememberSuccess(id)
-			}
 			// Report failure once, with its typed error and unsuccessful envelope.
 			if st.Phase != "Failed" {
 				o.output(st, nil)
 			}
 		})
-		if ctx.Err() != nil {
-			_ = storage.WriteIntent(o.Store.Dir, "stop")
-		}
 		if e != nil {
 			return o.output(nil, e)
 		}

@@ -5,6 +5,7 @@ import (
 	"crypto/hmac"
 	"crypto/rand"
 	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"slices"
 	"time"
@@ -33,8 +34,6 @@ type source struct {
 	URL, ETag, Modified, PrivateIP string
 }
 type workspace struct {
-	ActiveID    string `json:"active_id,omitempty"`
-	LastOK      string `json:"last_ok,omitempty"`
 	AutoConnect bool   `json:"auto_connect,omitempty"`
 	RestoreLast bool   `json:"restore_last,omitempty"`
 	Theme       string `json:"theme,omitempty"`
@@ -100,8 +99,20 @@ func (s Store) transaction(save bool, action func(*snapshot) error) error {
 func (s Store) List() (list List, err error) {
 	list = List{Profiles: []domain.Profile{}, Subscriptions: []domain.Subscription{}}
 	err = s.transaction(false, func(state *snapshot) error {
+		intent, err := storage.ReadIntent(s.Dir)
+		if err != nil {
+			return err
+		}
+		list.Session.Intent = "stop"
 		counts := map[string][3]int{}
 		for _, r := range state.Records {
+			if intent.Binding != "" && r.binding(state.Key) == intent.Binding && state.usable(r.Meta) == nil {
+				list.Session.LastOK = r.Meta.ID
+				if intent.Allow {
+					list.Session.Intent = "allow"
+					list.Session.ActiveID = r.Meta.ID
+				}
+			}
 			list.Profiles = append(list.Profiles, r.Meta)
 			list.Endpoints = append(list.Endpoints, endpointOf(r))
 			if r.Meta.Source == "" {
@@ -124,20 +135,12 @@ func (s Store) List() (list List, err error) {
 			list.Subscriptions = append(list.Subscriptions, r.Meta)
 		}
 		list.Session = SessionInfo{
-			ActiveID: state.Workspace.ActiveID, LastOK: state.Workspace.LastOK,
+			ActiveID: list.Session.ActiveID, LastOK: list.Session.LastOK, Intent: list.Session.Intent,
 			AutoConnect: state.Workspace.AutoConnect, RestoreLast: state.Workspace.RestoreLast,
 			Theme: state.Workspace.Theme, Columns: state.Workspace.Columns, Egress: state.Workspace.Egress,
 		}
 		return nil
 	})
-	if err != nil {
-		return list, err
-	}
-	intent, e := storage.ReadIntent(s.Dir)
-	if e != nil {
-		intent = "stop"
-	}
-	list.Session.Intent = intent
 	return
 }
 
@@ -150,6 +153,18 @@ func failedStatus(s string) bool {
 	}
 }
 func (s Store) Resolve(id string) (out profiles.Outbound, err error) {
+	out, _, err = s.resolveBound(id)
+	return
+}
+
+func (r record) binding(key []byte) string {
+	mac := hmac.New(sha256.New, key)
+	mac.Write([]byte("restore-v1\x00" + r.Meta.ID + "\x00"))
+	_ = json.NewEncoder(mac).Encode(r.Out)
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
+func (s Store) resolveBound(id string) (out profiles.Outbound, binding string, err error) {
 	err = s.transaction(false, func(state *snapshot) error {
 		for _, r := range state.Records {
 			if r.Meta.ID == id {
@@ -160,6 +175,7 @@ func (s Store) Resolve(id string) (out profiles.Outbound, err error) {
 					return ErrNative
 				}
 				out = r.Out
+				binding = r.binding(state.Key)
 				return out.Validate()
 			}
 		}
@@ -205,12 +221,6 @@ func (s Store) Edit(id, action, value string) error {
 				r.Meta.Groups = []string{value}
 			case "delete":
 				state.Records = append(state.Records[:i], state.Records[i+1:]...)
-				if state.Workspace.ActiveID == id {
-					state.Workspace.ActiveID = ""
-				}
-				if state.Workspace.LastOK == id {
-					state.Workspace.LastOK = ""
-				}
 				return nil
 			default:
 				return domain.Fail(domain.Invalid, "Unknown edit.")

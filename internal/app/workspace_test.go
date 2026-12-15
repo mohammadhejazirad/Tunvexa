@@ -6,6 +6,7 @@ import (
 	"os"
 	"strings"
 	"testing"
+	"tunvexa/internal/storage"
 )
 
 func TestWorkspaceRoundTrip(t *testing.T) {
@@ -37,7 +38,11 @@ func TestWorkspaceRoundTrip(t *testing.T) {
 	if e := s.SetPref("auto-connect", "on"); e != nil || s.SetPref("restore-last", "on") != nil {
 		t.Fatal(e)
 	}
-	if e := s.RememberSuccess(id); e != nil {
+	_, token, e := s.resolveBound(id)
+	if e != nil {
+		t.Fatal(e)
+	}
+	if e := storage.WriteIntent(s.Dir, token); e != nil {
 		t.Fatal(e)
 	}
 	if e := s.RememberEgress("DE Germany 203.0.113.8"); e != nil {
@@ -63,5 +68,34 @@ func TestWorkspaceRoundTrip(t *testing.T) {
 	list, err = s.List()
 	if err != nil || len(list.Profiles) != 0 || list.Session.LastOK != "" {
 		t.Fatal(err, list)
+	}
+}
+
+func TestRestoreBindingRejectsReplacement(t *testing.T) {
+	s := Store{t.TempDir(), []byte("synthetic passphrase")}
+	if err := os.Chmod(s.Dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := s.Import([]byte("http://[2001:db8::2]:1080#First"), false); err != nil {
+		t.Fatal(err)
+	}
+	list, err := s.List()
+	if err != nil {
+		t.Fatal(err)
+	}
+	id := list.Profiles[0].ID
+	if addr, err := s.Address(id); err != nil || addr != "[2001:db8::2]:1080" {
+		t.Fatal("IPv6 address formatting", err)
+	}
+	_, binding, err := s.resolveBound(id)
+	if err != nil || storage.WriteIntent(s.Dir, binding) != nil {
+		t.Fatal("cannot set permission", err)
+	}
+	if err = s.Replace(id, []byte("http://[2001:db8::3]:1080#Second"), "uri"); err != nil {
+		t.Fatal(err)
+	}
+	list, err = s.List()
+	if err != nil || list.Session.LastOK != "" || list.Session.Intent != "stop" {
+		t.Fatal("replaced outbound retained permission", err)
 	}
 }

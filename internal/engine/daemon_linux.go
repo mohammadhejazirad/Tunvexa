@@ -17,12 +17,13 @@ import (
 // Only the connecting user unlocks the vault. The service receives one
 // validated outbound, never a passphrase, file path or executable argument.
 type startRequest struct {
-	ID    string
-	Ports Ports
-	Probe string
-	Out   profiles.Outbound
-	Retry bool
-	Auth  *profiles.LocalAuth
+	ID      string
+	Ports   Ports
+	Probe   string
+	Out     profiles.Outbound
+	Retry   bool
+	Auth    *profiles.LocalAuth
+	Binding string
 }
 
 const maxStart = 65536
@@ -34,7 +35,7 @@ func StartManaged(s Spec, retry bool) (State, error) {
 	if err := s.Ports.Validate(); err != nil {
 		return State{}, err
 	}
-	b, e := json.Marshal(startRequest{s.ID, s.Ports, s.Probe, s.Out, retry, s.Auth})
+	b, e := json.Marshal(startRequest{s.ID, s.Ports, s.Probe, s.Out, retry, s.Auth, s.Binding})
 	if e != nil || len(b) > maxStart {
 		return State{}, controlError
 	}
@@ -58,7 +59,7 @@ func Reconnect(dir string) (State, error) {
 
 func decodeStart(b []byte) (startRequest, bool) {
 	var r startRequest
-	if len(b) > maxStart || json.Unmarshal(b, &r) != nil || !validID(r.ID) || r.Ports.Validate() != nil || validateProbe(r.Probe) != nil || r.Out.Validate() != nil || r.Ports.Authenticated != (r.Auth != nil) || !r.Auth.Valid() {
+	if len(b) > maxStart || json.Unmarshal(b, &r) != nil || r.Binding != "" && !storage.ValidBinding(r.Binding) || !validID(r.ID) || r.Ports.Validate() != nil || validateProbe(r.Probe) != nil || r.Out.Validate() != nil || r.Ports.Authenticated != (r.Auth != nil) || !r.Auth.Valid() {
 		return startRequest{}, false
 	}
 	canonical, e := json.Marshal(r)
@@ -88,6 +89,7 @@ func Daemon(ctx context.Context, dir, core string) error {
 	var traffic atomic.Pointer[Traffic]
 	idle := State{Phase: "Disconnected", Daemon: true}
 	current.Store(idle)
+	var guard *restoreGuard
 	var stop context.CancelFunc
 	var done chan struct{}
 	var restart chan struct{}
@@ -107,6 +109,9 @@ func Daemon(ctx context.Context, dir, core string) error {
 			}
 			st.Phase = "Disconnecting"
 			stop()
+			if guard.stop() != nil {
+				return
+			}
 		case len(b) == 2 && b[0] == 2 && b[1] == 2:
 			if done == nil || closed(done) || st.Phase != "Connected" {
 				return
@@ -125,6 +130,12 @@ func Daemon(ctx context.Context, dir, core string) error {
 			if !ok {
 				return
 			}
+			spec := Spec{Auth: r.Auth, Dir: dir, Core: core, ID: r.ID, Out: r.Out, Ports: r.Ports, Probe: r.Probe, Binding: r.Binding}
+			next, err := spec.beginRestore()
+			if err != nil {
+				return
+			}
+			guard = next
 			if stop != nil {
 				stop()
 			}
@@ -134,11 +145,23 @@ func Daemon(ctx context.Context, dir, core string) error {
 			done = make(chan struct{})
 			st = State{Daemon: true, ID: r.ID, Ports: r.Ports, Phase: "Validating"}
 			current.Store(st)
-			spec := Spec{Auth: r.Auth, Dir: dir, Core: core, ID: r.ID, Out: r.Out, Ports: r.Ports, Probe: r.Probe}
 			go func(done chan struct{}, again chan struct{}) {
 				defer close(done)
 				defer traffic.Store(nil)
-				spec.supervise(child, r.Retry, again, &traffic, func(st State) { st.Daemon = true; current.Store(st) })
+				var saveErr error
+				spec.supervise(child, r.Retry, again, &traffic, func(st State) {
+					if st.Phase == "Connected" && child.Err() == nil {
+						if saveErr = next.verified(); saveErr != nil {
+							stop()
+							return
+						}
+					}
+					st.Daemon = true
+					current.Store(st)
+				})
+				if saveErr != nil {
+					current.Store(State{Daemon: true, Phase: "Failed", ID: r.ID, Ports: r.Ports, FailureCode: domain.Policy})
+				}
 			}(done, restart)
 		default:
 			return

@@ -65,6 +65,7 @@ func (p Ports) URLs() (string, string) {
 type Spec struct {
 	Auth                 *profiles.LocalAuth
 	Dir, Core, ID, Probe string
+	Binding              string
 	Out                  profiles.Outbound
 	Ports                Ports
 	roots                *x509.CertPool
@@ -199,18 +200,44 @@ func (s Spec) Run(parent context.Context, emit func(State)) (err error) {
 		return e
 	}
 	defer l.Close()
+	guard, e := s.beginRestore()
+	if e != nil {
+		return e
+	}
 	state := State{Phase: "Validating", Xray: s.xray(), ID: s.ID, Ports: s.Ports}
 	var current atomic.Value
 	var traffic atomic.Pointer[Traffic]
 	current.Store(state)
 	parent, finish := context.WithCancel(parent)
 	defer finish()
-	closeControl, e := serve(s.Dir, &current, &traffic, finish)
+	closeControl, e := serve(s.Dir, &current, &traffic, func() error {
+		finish()
+		return guard.stop()
+	})
 	if e != nil {
 		return e
 	}
 	defer closeControl()
-	return s.session(parent, &traffic, nil, func(st State) { current.Store(st); emit(st) })
+	var saveErr error
+	err = s.session(parent, &traffic, nil, func(st State) {
+		if st.Phase == "Connected" && parent.Err() == nil {
+			if saveErr = guard.verified(); saveErr != nil {
+				finish()
+				return
+			}
+		}
+		current.Store(st)
+		emit(st)
+	})
+	if parent.Err() != nil && s.Binding != "" {
+		if e := guard.stop(); e != nil {
+			return e
+		}
+	}
+	if saveErr != nil {
+		return saveErr
+	}
+	return err
 }
 
 // session owns one worker attempt. Its caller owns the workspace lock and IPC

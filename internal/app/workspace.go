@@ -2,6 +2,7 @@ package app
 
 import (
 	"fmt"
+	"net"
 	"net/url"
 	"slices"
 	"strconv"
@@ -68,8 +69,6 @@ func (s Store) DeleteProfiles(path string) (int, error) {
 	err := s.transaction(true, func(state *snapshot) error {
 		n = len(state.Records)
 		state.Records = nil
-		state.Workspace.ActiveID = ""
-		state.Workspace.LastOK = ""
 		return nil
 	})
 	return n, err
@@ -94,12 +93,6 @@ func (s Store) DeleteIDs(ids []string) error {
 			return missing
 		}
 		state.Records = keep
-		if slices.Contains(ids, state.Workspace.ActiveID) {
-			state.Workspace.ActiveID = ""
-		}
-		if slices.Contains(ids, state.Workspace.LastOK) {
-			state.Workspace.LastOK = ""
-		}
 		return nil
 	})
 }
@@ -149,7 +142,7 @@ func (s Store) Address(id string) (string, error) {
 			if ep.Server == "" || ep.Port == 0 {
 				return domain.Fail(domain.Unsupported, "This profile has no stored server address.")
 			}
-			addr = fmt.Sprintf("%s:%d", ep.Server, ep.Port)
+			addr = net.JoinHostPort(ep.Server, strconv.Itoa(int(ep.Port)))
 			return nil
 		}
 		return missing
@@ -169,20 +162,6 @@ func (s Store) RememberTest(id, status string, ms int) error {
 			state.Records[i].Meta.TestStatus = status
 			state.Records[i].Meta.LatencyMS = ms
 			state.Records[i].Meta.Tested = time.Now().UTC()
-			return nil
-		}
-		return missing
-	})
-}
-
-func (s Store) RememberSuccess(id string) error {
-	return s.transaction(true, func(state *snapshot) error {
-		for _, r := range state.Records {
-			if r.Meta.ID != id {
-				continue
-			}
-			state.Workspace.ActiveID = id
-			state.Workspace.LastOK = id
 			return nil
 		}
 		return missing

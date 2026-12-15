@@ -37,14 +37,16 @@ func verifiedPeer(c *net.UnixConn, pid int) bool {
 
 // The protocol is a two-byte request (version and operation) and one bounded
 // response. No user-provided arguments or commands are passed to the core.
-func serve(dir string, state *atomic.Value, traffic *atomic.Pointer[Traffic], cancel func()) (func(), error) {
+func serve(dir string, state *atomic.Value, traffic *atomic.Pointer[Traffic], cancel func() error) (func(), error) {
 	return listen(dir, func(c *net.UnixConn) {
 		if op := requestOp(c); op != 0 {
 			value := state.Load().(State)
 			value.Traffic = traffic.Load()
 			if op == 2 {
 				value.Phase = "Disconnecting"
-				cancel()
+				if cancel() != nil {
+					return
+				}
 			}
 			_ = json.NewEncoder(c).Encode(value)
 		}

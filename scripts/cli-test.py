@@ -285,6 +285,22 @@ sys.stdout.buffer.write(conn.getresponse().read())
                         "--socks-port", str(socks))["state"] == "Validating"
 
         start_idle()
+        # The daemon accepts a request before it knows whether upstream
+        # authentication and the two HTTPS probes will succeed.
+        bad = f"http://lab:{secrets.token_urlsafe(18)}@{HOST}:{remote_port}#Rejected".encode()
+        assert call("profiles", "import", "--stdin", data=bad)["added"] == 1
+        bad_id = call("profiles", "list", "--search", "Rejected")[0]["id"]
+        assert call("connect", "--daemon", "--profile", bad_id, "--probe", url,
+                    "--http-port", str(http_port), "--socks-port", str(socks))["state"] == "Validating"
+        for _ in range(160):
+            if call("status")["state"] == "Failed":
+                break
+            time.sleep(.1)
+        else:
+            raise TimeoutError("Bad upstream credentials did not fail")
+        prefs = call("settings", "show")
+        assert prefs["connection_intent"] == "stop" and prefs.get("last_success") != bad_id
+        print("PASS rejected upstream credentials never authorize automatic restore")
         requested = time.monotonic()
         request()
 
@@ -299,6 +315,8 @@ sys.stdout.buffer.write(conn.getresponse().read())
 
         first = connected()
         print(f"Managed connection with vault unlock and polling: {(time.monotonic()-requested)*1000:.2f} ms")
+        prefs = call("settings", "show")
+        assert prefs["connection_intent"] == "allow" and prefs["last_success"] == identifier
         assert call("reconnect")["state"] == "Reconnecting"
         second = connected(first)
 
@@ -479,6 +497,8 @@ sys.stdout.buffer.write(conn.getresponse().read())
             time.sleep(.1)
         else:
             raise TimeoutError("Daemon did not return to idle")
+        prefs = call("settings", "show")
+        assert prefs["connection_intent"] == "stop" and prefs["last_success"] == identifier
         assert process.poll() is None
         process.terminate()
         out, err = process.communicate(timeout=6)
