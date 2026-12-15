@@ -25,6 +25,7 @@ jobs:
           make generate
           git diff --exit-code -- internal/ui/wizard
           make check
+          python3 scripts/stability_test.py
       - run: go test -parallel 4 -run '^$' -fuzz FuzzWireGuard -fuzztime=6s ./internal/wireguard
       - run: go test -parallel 4 -run '^$' -fuzz FuzzOpenVPN -fuzztime=6s ./internal/openvpn
   native-smoke:

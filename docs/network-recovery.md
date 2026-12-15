@@ -54,6 +54,18 @@ Use a separate private OUT directory for each run. Keep both tests under an ordi
 
 An interrupted run is incomplete. Keep the two timelines separate. Neither test represents a whole-host tunnel or a public Internet benchmark.
 
+### Checking the evidence
+
+After `make integration` produces a reference controller, worker and test peer, use a new private path for each pair of long tests. This runs both targets concurrently. It needs the same isolated Linux environment as the individual make targets.
+
+```sh
+reference="$HOME/.cache/tunvexa-dev"
+trials="$HOME/.cache/tunvexa-stability-$(date +%s)"
+python3 scripts/stability.py --reference "$reference" --run "$trials"
+```
+
+Use the same command without --run to inspect progress, or replace --run with --wait to follow existing jobs. The verifier returns 3 for an incomplete pair, 1 for rejected evidence and 0 for two complete runs. In follow mode a log with no updates for 15 minutes fails verification. Keep the reference build immutable during the trials. The [checker](../scripts/stability.py) compares the three SHA-256 values in both output directories, checks the wall clock, monotonic records, sampling intervals, paired readings, 24 hourly outage recoveries, 48 scheduled restarts and final shutdown markers. It also requires zero exit codes and reports hashes of both logs. Review resource trends and failure details separately. These local checks cannot authenticate the builder or signed provenance.
+
 ## Recovery service
 
 The standalone [Linux helper](../cmd/tunvexa-helper/main_linux.go) receives a connected Unix SOCK_SEQPACKET endpoint on standard input. It refuses root, mismatched real and effective IDs, broader or missing capabilities, and a missing NoNewPrivileges restriction. All five capability sets must contain only CAP_NET_ADMIN. It disables core dumps and dumpability, clears its environment and uses a private working directory. The worker and dashboard receive no network capabilities.
