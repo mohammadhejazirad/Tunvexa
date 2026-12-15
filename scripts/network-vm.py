@@ -1,4 +1,5 @@
 """Run Tunvexa in an ephemeral 2-vCPU KVM guest, isolated from the host network."""
+import gzip
 import hashlib
 import json
 import os
@@ -85,10 +86,15 @@ chmod 700 /home/lab /run/tvx
 for f in /mods/*.ko; do insmod "$f"; done
 ip link set lo up
 ulimit -n 16384
+memory() {
+    awk -v point="$1" '/^MemTotal:/ {total=$2} /^MemAvailable:/ {available=$2}
+      END {print "TVX_MEMORY_KIB", point, total, available}' /proc/meminfo
+}
 user() { /usr/bin/setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs "$@"; }
 if [ -f /home/lab/prior ]; then
     if python3 /lab/guest-service.py &&
        TVX_BOOT_CASE=recover user python3 /lab/network-test.py /lab; then
+        memory restored
         echo TVX_REBOOT_PASS
     fi
     poweroff -f
@@ -102,10 +108,12 @@ fi
   done
 ) &
 cd /lab
+memory cold
 if user python3 terminal_metrics.py /lab/tunvexa &&
    TVX_LINK_LOSS=1 TVX_VM_SLEEP=1 user python3 network-test.py /lab &&
    TVX_SAMPLE_SECONDS=30 user python3 cli-test.py /lab/tunvexa &&
    python3 guest-service.py; then
+    memory exercised
     echo TVX_NETWORK_VM_PASS
     (
       while [ ! -f /run/tvx/reboot ]; do sleep .05; done
@@ -120,7 +128,7 @@ poweroff -f
     (root / "init").chmod(0o700)
 
 
-def run_guest(work, kernel, image):
+def run_guest(work, kernel, image, ram):
     # QMP wakeup and serial capture are entirely independent of guest networking.
     qmp = str(work / "monitor.sock")
     disk = work / "home.ext4"
@@ -128,7 +136,7 @@ def run_guest(work, kernel, image):
         file.truncate(128 << 20)
     sp.run(["/usr/sbin/mke2fs", "-t", "ext4", "-q", disk], check=True)
     args = ["qemu-system-x86_64", "-nodefaults", "-drive", "if=virtio,format=raw,file=home.ext4", "-display", "none", "-enable-kvm",
-            "-cpu", "host", "-smp", "2", "-m", "1024", "-nic", "none", "-serial", "stdio",
+            "-cpu", "host", "-smp", "2", "-m", ram, "-nic", "none", "-serial", "stdio",
             "-qmp", "unix:" + qmp + ",server=on,wait=off", "-kernel", kernel, "-initrd", image,
             "-append", "console=ttyS0 quiet panic=1 tvxlab=network"]
     with (work / "serial").open("w+b") as serial:
@@ -169,15 +177,24 @@ def run_guest(work, kernel, image):
             serial.seek(0)
             output = serial.read().decode(errors="replace").replace("\r", "")
             print(output[-12000:])
+        snapshots = re.findall(r"^TVX_MEMORY_KIB (\w+) (\d+) (\d+)$", output, re.MULTILINE)
+        if ([stage for stage, _, _ in snapshots] != ["cold", "exercised", "restored"]
+                or any(not (0 < int(avail) <= int(total) <= int(ram) * 1024
+                            and int(total) > int(ram) * 768) for _, total, avail in snapshots)
+                or re.search(r"Out of memory:|oom-kill:|Killed process \d+", output)):
+            sys.exit("Missing or invalid guest memory sample or kernel OOM")
         if (slept != 2 or resumed != 2 or not resets or "TVX_NETWORK_VM_PASS" not in output
                 or "TVX_ACTIVE_TUN_CONFIRMED" not in output or "TVX_INTERRUPT_FAILED" in output
                 or "TVX_REBOOT_PASS" not in output or proc.returncode):
             sys.exit("Network VM did not pass")
-        print("PASS two QMP SUSPEND and WAKEUP pairs plus RESET")
+        print(f"PASS two QMP SUSPEND and WAKEUP pairs plus RESET at {ram} MiB")
 
 
 if __name__ == "__main__":
     out, kernel = [Path(arg).absolute() for arg in sys.argv[1:]]
+    ram = os.getenv("TVX_GUEST_MIB", "1024")
+    if ram not in {"512", "1024"}:
+        sys.exit("TVX_GUEST_MIB must be 512 or 1024")
     if not __debug__ or not os.geteuid() or hashlib.sha256(kernel.read_bytes()).hexdigest() != KERNEL:
         sys.exit("Run unprivileged with assertions and the verified lab kernel")
     os.umask(0o077)
@@ -190,4 +207,10 @@ if __name__ == "__main__":
         with image.open("wb") as stream:
             sp.run(["cpio", "--null", "--quiet", "-o", "-H", "newc", "--owner=0:0"],
                    input=files, stdout=stream, cwd=root, check=True)
-        run_guest(work, kernel, image)
+        if ram == "512":
+            # Limit peak early boot memory while the kernel unpacks the root.
+            compressed = work / "lab.cpio.gz"
+            with image.open("rb") as src, gzip.open(compressed, "wb", compresslevel=1) as dst:
+                shutil.copyfileobj(src, dst)
+            image = compressed
+        run_guest(work, kernel, image, ram)
