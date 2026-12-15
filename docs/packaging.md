@@ -4,7 +4,7 @@ All outputs are unsigned development artifacts. See [byte counts and SHA-256 val
 
 ## Verify the build inventory
 
-After building the archives, MSI and AppImage into the same private output directory, run `python3 scripts/package-report.py "$out"`. The [checker](../scripts/package-report.py) requires the exact set of 18 names and targets in the manifests, rejects duplicate keys and symbolic links, rechecks file sizes and SHA-256 and enforces the 50,000,000-byte limit on packages and recorded payloads. The format-specific build tests measure the extracted files. Run with `--base-only` after `make package` for the 14 outputs built there. Run `python3 scripts/package_report_test.py "$out"` for negative cases. This checks local build consistency. Publisher authentication remains a separate release requirement.
+After building the archives, MSI and AppImage into the same private output directory, run `python3 scripts/package-report.py "$out"`. The [checker](../scripts/package-report.py) requires exactly 18 artifacts across the three directories, plus sizes.json and SHA256SUMS in each. Redirect output outside those directories. This keeps unrelated files out of the workflow upload. The checker verifies field names, targets, regular files, byte counts, SHA-256 digests and the ordered checksum lists. The 50,000,000-byte limit applies to packages and recorded payloads. The AppImage calculation includes its runtime. Run with `--base-only` for the 14 outputs of `make package`. Run `python3 scripts/package_report_test.py "$out"` for negative cases. These checks cover local build consistency. Publisher authentication remains a separate release requirement.
 
 ## Base artifacts
 
@@ -14,7 +14,13 @@ Run `make package` on Linux amd64 with Go 1.27.5, Make, Python 3.12 or newer, li
 - The packages directory contains 14 base archives and packages, sizes.json and SHA256SUMS. The names use internal and 0.0.0-2 to avoid claiming a public version. Archives include the English and Persian README, license status and notices.
 - Linux packages use /usr/lib/tunvexa, a relative /usr/bin/tunvexa symlink, an inactive user unit and /usr/share/doc/tunvexa-internal. No maintainer scripts install services. Use a disposable OS for native evaluation. Avoid mixing a home installation and a system package.
 
-The validator reads generated archives using tarfile, zipfile or libarchive and compares files against build outputs. It checks paths, symlink destinations, permissions, executable bytes, size limits and checksums. Only locally produced trusted build directories are accepted as input to these scripts. These are build checks. Do not feed untrusted downloads to the scripts.
+### Build-time archive checks
+
+- The [portable checker](../scripts/package_payload.py) compares each flat tar or ZIP member to the corresponding build file, including the inventory and notices. Only fixed tar headers and ZIP metadata emitted by this build are accepted. Staging for AppImage, MSI and the separate Xray bundle uses names from the build list, exclusive creation and a private temporary directory. Reads for each payload are bounded by the expected file size.
+- The [native checker](../scripts/package-verify.py) uses libarchive to inspect Linux package contents. It allows known parent directories, exact executable and documentation bytes, package-specific metadata and one relative launcher link. It rejects duplicate paths, hard links, non-root ownership, unsafe modes, ACLs and extended attributes. For both DEB revisions, it bounds the data and control tar streams from dpkg-deb and allows only control and md5sums in the control archive. This prevents a generated maintainer script from reaching the isolated dpkg test.
+- `make package` runs the [archive tests](../scripts/package_payload_test.py) before creating packages. The packaging entry points reject optimized Python execution where it would skip assertions. Run `python3 scripts/package_payload_test.py -v` independently with libarchive.
+
+Use trusted, private build directories and pinned inputs. These scripts do not authenticate external downloads or provide a general-purpose installer for third-party archives.
 
 The amd64 DEB test uses a disposable dpkg root, database and log. It installs revision 1, upgrades to revision 2, reinstalls, executes worker verification and purges the package. Run `make rpm-test` with rpm, rpmkeys and util-linux to exercise the parallel amd64 RPM transactions. The RPM test uses a detached root, user, mount and network namespaces and an isolated RPM database. Both preserve unrelated data. Neither test establishes distribution compatibility.
 
