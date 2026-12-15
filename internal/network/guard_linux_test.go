@@ -67,6 +67,12 @@ func isolated(t *testing.T) string {
 func TestNamespaceGuard(t *testing.T) {
 	dir := isolated(t)
 	mode := os.Getenv("TVX_TRIAL")
+	if mode == "reject-journal" {
+		if !errors.Is(Recover(dir), conflict) {
+			t.Fatal("untrusted journal accepted")
+		}
+		return
+	}
 	if mode == "recover" {
 		if e := Recover(dir); e != nil {
 			t.Fatal(e)
@@ -93,7 +99,7 @@ func TestNamespaceGuard(t *testing.T) {
 		p.Include = []netip.Prefix{netip.MustParsePrefix("198.18.1.0/24"), netip.MustParsePrefix("2001:db8:1::/64")}
 	}
 	e = Watch(dir, p, c.(*net.UnixConn))
-	if mode == "timeout" || mode == "eof" || mode == "gateway" {
+	if mode == "timeout" || mode == "eof" || mode == "gateway" || mode == "dns" || mode == "ssh-loss" || mode == "link-down" {
 		if !errors.Is(e, unsafeNetwork) {
 			t.Fatal("expected revoked lease", e)
 		}

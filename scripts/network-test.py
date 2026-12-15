@@ -346,7 +346,8 @@ def run(out, root, children):
     until(lambda: b":14443" in check(*ns, "ss", "-Hltn"))
 
     def snapshot():
-        return (ip("-j", "-4", "rule"), ip("-j", "-6", "rule"), ip("-j", "route", "show", "table", "main"),
+        return (ip("-j", "-4", "rule"), ip("-j", "-6", "rule"), ip("-j", "-4", "route", "show", "table", "main"),
+                ip("-j", "-6", "route", "show", "table", "main"),
                 nft("-j", "list", "ruleset"), Path("/etc/resolv.conf").read_bytes())
 
     def guard(mode, channel):
@@ -362,7 +363,7 @@ def run(out, root, children):
     if os.environ.get("TVX_WG"):
         wireguard(out, ns, root)
     before = snapshot()
-    for trial in ["full", "split", "timeout", "eof", "gateway", "recover-kill", "conflict"]:
+    for trial in ["full", "split", "timeout", "eof", "gateway", "dns", "link-down", "ssh-loss", "recover-kill", "conflict"]:
         ctl, control = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         with ctl, control:
             ctl.settimeout(10)
@@ -380,23 +381,27 @@ def run(out, root, children):
                 datagram(PEER, 13000)
             if trial in ("full", "split"):
                 # The worker inherits the opened TUN as descriptor 4.
-                core = start("setpriv", "--ambient-caps=-all", "--inh-caps=-all", "--no-new-privs",
-                             sys.executable, HERE, "worker", str(fd), out / "tunvexa-core", stdin=sp.PIPE,
-                             stdout=sp.PIPE, pass_fds=(fd,))
-                request = {"MTU": 1400, "Out": {"type": "vless", "server": PEER,
-                            "server_port": 14443, "uuid": identity}}
-                if trial == "split":
-                    request["Out"].update(type="vmess", server_port=14444, security="auto")
-                core.stdin.write(json.dumps(request).encode())
-                core.stdin.close()
-                assert select.select([core.stdout], [], [], 5)[0] and len(core.stdout.read(16)) == 16, core.poll()
-                assert "CapEff:\t0000000000000000" in Path(f"/proc/{core.pid}/status").read_text()
-                verify(root)
-                heartbeat(session)
-                ctl.send(b"C")
-                assert ctl.recv(1) == b"V"
-                core.kill()
-                core.wait(timeout=4)
+                for attempt in range(2):
+                    core = start("setpriv", "--ambient-caps=-all", "--inh-caps=-all", "--no-new-privs",
+                                 sys.executable, HERE, "worker", str(fd), out / "tunvexa-core", stdin=sp.PIPE,
+                                 stdout=sp.PIPE, pass_fds=(fd,))
+                    request = {"MTU": 1400, "Out": {"type": "vless", "server": PEER,
+                                "server_port": 14443, "uuid": identity}}
+                    if trial == "split":
+                        request["Out"].update(type="vmess", server_port=14444, security="auto")
+                    core.stdin.write(json.dumps(request).encode())
+                    core.stdin.close()
+                    assert select.select([core.stdout], [], [], 5)[0] and len(core.stdout.read(16)) == 16, core.poll()
+                    assert "CapEff:\t0000000000000000" in Path(f"/proc/{core.pid}/status").read_text()
+                    verify(root)
+                    heartbeat(session)
+                    ctl.send(b"C")
+                    assert ctl.recv(1) == b"V"
+                    core.kill()
+                    core.wait(timeout=4)
+                    assert core.returncode == -signal.SIGKILL
+                    heartbeat(session)
+                print("PASS", trial, "worker restart on the same guarded TUN and new data probes", flush=True)
                 # A direct path to the origin and resolver exists in main.
                 # Remove the TUN routes to exercise the firewall independently.
                 ip("-4", "route", "flush", "table", "50721", "dev", "tvx0")
@@ -409,6 +414,15 @@ def run(out, root, children):
                     raise AssertionError("direct UDP or DNS leak")
                 heartbeat(session)
                 ctl.send(b"D")
+            elif trial == "ssh-loss":
+                stop(session)
+                # Retain the control socket. The watchdog must detect the loss itself.
+            elif trial == "dns":
+                (root / "resolv").write_text("nameserver 198.18.0.54\n")
+                ctl.send(b"C")
+            elif trial == "link-down":
+                ip("link", "set", "tvx0", "down")
+                ctl.send(b"C")
             elif trial == "gateway":
                 ip("route", "add", PEER + "/32", "dev", "lo")
                 ctl.send(b"C")
@@ -423,10 +437,26 @@ def run(out, root, children):
             os.close(fd)
             if trial == "recover-kill":
                 assert lease.wait(timeout=8) == -signal.SIGKILL
+                journal = root / "network.json"
+                valid = journal.read_bytes()
+                lease_state = json.loads(valid)
+                for changed in [valid[:-7], valid.replace(lease_state["Boot"].strip().encode(), b"invalid-boot")]:
+                    journal.write_bytes(changed)
+                    assert guard("reject-journal", ctl).wait(timeout=8) == 0
+                    assert journal.exists() and b"50721" in ip("-j", "-4", "rule")
+                journal.write_bytes(valid)
                 assert guard("recover", ctl).wait(timeout=8) == 0
                 assert guard("recover", ctl).wait(timeout=8) == 0
             else:
                 assert lease.wait(timeout=10) == 0
+            if trial == "ssh-loss":
+                session = ssh()
+                conns = check("ss", "-Htn", "state", "established").decode().splitlines()
+                remote = next(line.split()[-1] for line in conns if line.split()[-2] == CLIENT + ":43210")
+                os.environ["SSH_CONNECTION"] = f"{PEER} {remote.split(':')[1]} {CLIENT} 43210"
+            if trial == "dns":
+                assert (root / "resolv").read_text() == "nameserver 198.18.0.54\n"
+                (root / "resolv").write_text("nameserver " + DNS + "\n")
             if trial == "gateway":
                 ip("route", "del", PEER + "/32", "dev", "lo")
             if trial == "conflict":

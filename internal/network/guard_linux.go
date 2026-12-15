@@ -43,15 +43,16 @@ type Snapshot struct {
 }
 
 type lease struct {
-	Namespace, Generation      string
-	Managed                    Management
-	ManagementRoute, PeerRoute route
-	Policy                     Policy
-	Before                     Snapshot
-	Resolvers                  []netip.Addr
-	FirewallDigest             string
-	RouteDigest                string
-	Rules                      []rule
+	Namespace, Generation, Boot string
+	Owner                       int
+	Managed                     Management
+	ManagementRoute, PeerRoute  route
+	Policy                      Policy
+	Before                      Snapshot
+	Resolvers                   []netip.Addr
+	FirewallDigest              string
+	RouteDigest                 string
+	Rules                       []rule
 }
 type rule struct {
 	Family    string
@@ -67,7 +68,16 @@ func readRules(f string) ([]byte, error) { return tool(ip, "", "-j", f, "rule", 
 func snapshot() (Snapshot, []netip.Addr, error) {
 	var s Snapshot
 	var e error
-	s.Routes, e = tool(ip, "", "-j", "route", "show", "table", "all")
+	var entries []json.RawMessage
+	for _, family := range []string{"-4", "-6"} {
+		b, err := tool(ip, "", "-j", family, "route", "show", "table", "all")
+		var rows []json.RawMessage
+		if err != nil || json.Unmarshal(b, &rows) != nil {
+			return s, nil, unsafeNetwork
+		}
+		entries = append(entries, rows...)
+	}
+	s.Routes, e = json.Marshal(entries)
 	if e != nil {
 		return s, nil, e
 	}
@@ -87,7 +97,7 @@ func snapshot() (Snapshot, []netip.Addr, error) {
 }
 func (p Policy) valid() bool {
 	a := p.Endpoint.Addr()
-	if !a.IsGlobalUnicast() || a.Zone() != "" || a.Is4In6() || p.Endpoint.Port() == 0 || p.Endpoint.Port() == 53 || p.MTU < 1280 || p.MTU > 1500 || p.Confirmation < time.Second || p.Confirmation > 5*time.Minute || len(p.Include) > 64 {
+	if !a.IsGlobalUnicast() || a.Zone() != "" || a.Is4In6() || p.Endpoint.Port() == 0 || p.Endpoint.Port() == 53 || p.Endpoint.Port() == 853 || p.MTU < 1280 || p.MTU > 1500 || p.Confirmation < time.Second || p.Confirmation > 5*time.Minute || len(p.Include) > 64 {
 		return false
 	}
 	for i, x := range p.Include {
@@ -113,6 +123,12 @@ func preflight(p Policy) (*lease, error) {
 	if e != nil {
 		return nil, unsafeNetwork
 	}
+	boot, e := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	if e != nil || len(boot) != 37 {
+		return nil, unsafeNetwork
+	}
+	l.Boot = string(boot)
+	l.Owner = os.Geteuid()
 	var id [12]byte
 	rand.Read(id[:])
 	l.Generation = "tvx_" + hex.EncodeToString(id[:])
@@ -128,6 +144,11 @@ func preflight(p Policy) (*lease, error) {
 	l.Before, l.Resolvers, e = snapshot()
 	if e != nil {
 		return nil, e
+	}
+	for _, addr := range l.Resolvers {
+		if addr == p.Endpoint.Addr() || addr == l.Managed.Remote.Addr() {
+			return nil, unsafeNetwork
+		}
 	}
 	if _, err := net.InterfaceByName(profiles.Device); err == nil {
 		return nil, conflict
@@ -402,6 +423,10 @@ func (l *lease) verify() error {
 // Kernel routes and addresses share the lifetime of the nonpersistent TUN.
 // Delete exact policy rules in reverse order. Release the firewall last.
 func (l *lease) rollback(dir string) error {
+	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
+	if err != nil || string(boot) != l.Boot || os.Geteuid() != l.Owner || !l.Managed.Local.IsValid() || !l.Managed.Remote.IsValid() {
+		return conflict
+	}
 	ns, e := os.Readlink("/proc/self/ns/net")
 	if e != nil || ns != l.Namespace || !generation.MatchString(l.Generation) || !l.Policy.valid() || len(l.Rules) > len(l.rules()) {
 		return conflict
@@ -421,6 +446,13 @@ func (l *lease) rollback(dir string) error {
 		}
 	} else if digest, e := l.digest(); e != nil || digest != l.FirewallDigest {
 		return conflict
+	}
+	// Check all ownership claims before removing even the first rule.
+	for i, record := range l.Rules {
+		b, e := expected[i].read()
+		if e != nil || len(record.Readback) == 0 || len(b) > 0 && !bytes.Equal(b, record.Readback) {
+			return conflict
+		}
 	}
 	for i := len(l.Rules) - 1; i >= 0; i-- {
 		r := expected[i]
@@ -444,7 +476,15 @@ func (l *lease) rollback(dir string) error {
 			return conflict
 		}
 	}
-	return os.Remove(filepath.Join(dir, journal))
+	if e := os.Remove(filepath.Join(dir, journal)); e != nil {
+		return e
+	}
+	d, e := os.Open(dir)
+	if e != nil {
+		return e
+	}
+	defer d.Close()
+	return d.Sync()
 }
 
 func Recover(dir string) error {
@@ -460,6 +500,10 @@ func Recover(dir string) error {
 	b, e := storage.ReadPrivate(path, 16<<20)
 	var l lease
 	if e != nil || json.Unmarshal(b, &l) != nil {
+		return conflict
+	}
+	canonical, e := json.Marshal(l)
+	if e != nil || !bytes.Equal(canonical, b) {
 		return conflict
 	}
 	return l.rollback(dir)
@@ -504,9 +548,23 @@ func Watch(dir string, p Policy, control *net.UnixConn) (err error) {
 	}
 	deadline := time.Now().Add(p.Confirmation)
 	for {
-		control.SetReadDeadline(deadline)
+		// Independently observe management loss and network drift even if the
+		// controller stops sending frames while retaining an open socket.
+		next := time.Now().Add(3 * time.Second)
+		if deadline.Before(next) {
+			next = deadline
+		}
+		if control.SetReadDeadline(next) != nil {
+			return unsafeNetwork
+		}
 		var frame [2]byte
 		n, e := control.Read(frame[:])
+		if os.IsTimeout(e) && time.Now().Before(deadline) {
+			if l.verify() != nil {
+				return unsafeNetwork
+			}
+			continue
+		}
 		if e != nil || n != 1 {
 			return unsafeNetwork
 		}
