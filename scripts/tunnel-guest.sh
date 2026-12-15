@@ -65,6 +65,84 @@ worker_pid() {
         if [ "$(readlink /proc/"$pid"/exe)" = "$app-core" ]; then echo "$pid"; fi
     done
 }
+lose_primary_login() {
+    echo TVX_SYSTEMD_SSH_LOSS
+    old=$SSH_CONNECTION
+    # Even a live second authenticated stream cannot replace the primary.
+    kill -9 "$primary"
+    code=0
+    wait "$primary" || code=$?
+    test "$code" = 137
+    await_state Failed
+    test -z "$(worker_pid)"
+    safe
+    if review >/dev/null; then exit 1; fi
+    echo secondary-survived >&4
+    exec 4>&-
+    wait "$secondary"
+    grep -qx secondary-survived /run/terminal-login
+    primary_login replacement
+    test "$SSH_CONNECTION" != "$old"
+    if review >/dev/null; then exit 1; fi
+    safe
+    # Provision the new SSH tuple from the out-of-band guest console.
+    policy 1400 0
+    report=$(review)
+    next=$(echo "$report" | sed -n 's/.*"plan_id":"\([0-9a-f]*\)".*/\1/p')
+    test "${#next}" = 64
+    test "$next" != "$plan"
+    code=0
+    start_tunnel >/dev/null || code=$?
+    test "$code" = 7
+    safe
+    plan=$next
+    echo "PASS lost primary SSH, automatic rollback, replacement login and stale plan refusal"
+}
+lose_both_processes() {
+    echo TVX_SYSTEMD_DUAL_LOSS
+    plan=$(review | sed -n 's/.*"plan_id":"\([0-9a-f]*\)".*/\1/p')
+    launch
+    await_state Verifying
+    heartbeat dual-loss
+    (echo dual-relogin; sleep 4) | login >/run/dual-login &
+    await_state Connected
+    grep -qx dual-relogin /run/dual-login
+    as_user /lab/network.test -test.run='^TestServiceTransfer$'
+    helper=$(systemctl show --value -p MainPID 'tunvexa-network@*.service' | awk '$1>1 {print $1}')
+    test "$helper" -gt 1
+    victim=$(worker_pid)
+    test "$victim" -gt 1
+    # Freeze the daemon before killing the helper. Neither may clean up.
+    kill -STOP "$daemon"
+    j=0
+    until grep -q '^State:[[:space:]]*T' /proc/"$daemon"/status; do
+        j=$((j+1))
+        test "$j" -lt 50
+        sleep .05
+    done
+    kill -9 "$helper" "$daemon"
+    code=0
+    wait "$daemon" || code=$?
+    test "$code" = 137
+    j=0
+    while test -e /proc/"$victim" || ns /usr/bin/ip link show dev tvx0 >/dev/null 2>&1; do
+        j=$((j+1))
+        test "$j" -lt 100
+        sleep .05
+    done
+    test -s "$state/network.json"
+    ns /usr/sbin/nft list tables | grep -q tvx_
+    other_account blocked
+    heartbeat retained-dual
+    test "$(echo after-dual-loss | login)" = after-dual-loss
+    recover | grep -q 'Recovered the service-owned network lease'
+    safe
+    recover | grep -q 'No network recovery journal'
+    safe
+    other_account open
+    heartbeat recovered-dual
+    echo "PASS daemon and guard SIGKILL, worker exit, retained protection, SSH and idempotent recovery"
+}
 # Include waited-for tool processes in the helper cost. The three
 # executables have fixed names without whitespace in /proc/PID/stat.
 ticks() { awk '{print $14+$15+$16+$17}' /proc/"$1"/stat; }
@@ -260,11 +338,17 @@ for proto in vless vmess; do
         await_state Disconnected
         safe
         echo TVX_SYSTEMD_PTY
+        plan=$(review | sed -n 's/.*"plan_id":"\([0-9a-f]*\)".*/\1/p')
+        test "${#plan}" = 64
         as_user /lab/network.test -test.run='^TestServiceTerminal$' >/run/terminal-result 2>&1 &
         terminal=$!
         await_state Verifying
         heartbeat terminal-primary
-        (echo terminal-second; sleep 4) | login >/run/terminal-login &
+        mkfifo /run/secondary-stream
+        login </run/secondary-stream >/run/terminal-login &
+        secondary=$!
+        exec 4>/run/secondary-stream
+        echo terminal-second >&4
         await_state Connected
         grep -qx terminal-second /run/terminal-login
         if ! wait "$terminal"; then
@@ -274,11 +358,8 @@ for proto in vless vmess; do
         grep -qx PASS /run/terminal-result
         cli status | grep -q '"state":"Connected"'
         as_user /lab/network.test -test.run='^TestServiceTransfer$'
-        cli disconnect | grep -q '"state":"Disconnecting"'
-        await_state Disconnected
-        safe
         echo "PASS installed terminal review, cancel, activation and tunnel transfer after UI SIGKILL"
-        plan=$(review | sed -n 's/.*"plan_id":"\([0-9a-f]*\)".*/\1/p')
+        lose_primary_login
         launch
         await_state Verifying
         heartbeat guard-loss
@@ -298,8 +379,9 @@ for proto in vless vmess; do
         other_account open
         echo "PASS owner-only peer access full"
         extra_tunnels
-        kill "$daemon"
-        wait "$daemon"
+        cli profiles edit "$id" --stdin --yes </root/vless >/dev/null
+        policy 1400 0
+        lose_both_processes
     else
         kill -9 "$daemon"
         j=0

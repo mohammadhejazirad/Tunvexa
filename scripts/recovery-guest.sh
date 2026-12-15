@@ -63,12 +63,13 @@ while [ ! -s "$state/known_hosts" ]; do
     sleep .05
 done
 login() {
-    ssh -F /dev/null -T -i /run/lab-key -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+    # Always invoked in the background or in a pipeline. The caller needs
+    # the real SSH PID to close the original stream during a live lease.
+    exec ssh -F /dev/null -T -i /run/lab-key -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
         -o UserKnownHostsFile="$state/known_hosts" -o ConnectTimeout=4 -p 43210 lab@192.0.2.1 verify
 }
 mkfifo /run/stream
 exec 3<>/run/stream
-login </run/stream >/run/echo &
 heartbeat() {
     echo "$1" >&3
     i=0
@@ -78,10 +79,17 @@ heartbeat() {
         sleep .05
     done
 }
-heartbeat ready
-port=$(ns /usr/bin/ss -Htn state established | awk '/192.0.2.1:43210/ {print $4}' | cut -d: -f2)
-test "$port" -ge 1
-export SSH_CONNECTION="192.0.2.2 $port 192.0.2.1 43210" TVX_TRIAL=checkpoint-5
+primary_login() {
+    login </run/stream >/run/echo &
+    primary=$!
+    heartbeat "$1"
+    test "$(cat /proc/"$primary"/comm)" = ssh
+    port=$(ns /usr/bin/ss -Htn state established | awk '/192.0.2.1:43210/ {print $4}' | cut -d: -f2)
+    test "$port" -ge 1
+    export SSH_CONNECTION="192.0.2.2 $port 192.0.2.1 43210"
+}
+primary_login ready
+export TVX_TRIAL=checkpoint-5
 snapshot() {
     ns /usr/bin/ip -j -4 rule
     ns /usr/bin/ip -j -6 rule

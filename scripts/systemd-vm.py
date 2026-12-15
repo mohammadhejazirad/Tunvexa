@@ -383,6 +383,8 @@ def main(out, kernel):
                 or "PASS installed user unit supervised split tunnel" not in data
                 or any(data.splitlines().count("PASS approved tunnel " + label) != 1 for label in EXTRA)
                 or data.count("PASS installed terminal review") != 1
+                or data.count("PASS lost primary SSH") != 1
+                or data.count("PASS daemon and guard SIGKILL") != 1
                 or data.count("PASS owner-only peer access") != 2
                 or "PASS rejected credential rotation" not in data
                 or data.count("PASS measured tunnel") != 6 or data.count("TVX_SYSTEMD_INSTALLED") != 1
