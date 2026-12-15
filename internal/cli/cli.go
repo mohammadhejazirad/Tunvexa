@@ -201,6 +201,8 @@ func (o *options) parse(args []string) error {
 		o.Core = filepath.Join(filepath.Dir(exe), "tunvexa-core")
 	}
 	o.Managed = o.has("daemon")
+	o.TunnelReview = o.Managed && !o.has("portable") && !o.has("core") && !o.has("probe") && !o.has("auth-file") &&
+		!o.has("listen") && !o.has("mixed-port") && !o.has("socks-port") && !o.has("http-port")
 	o.Probe = o.flags["probe"]
 	o.Ports = engine.Ports{SOCKS: 10808, HTTP: 10809}
 	if o.has("http-port") {

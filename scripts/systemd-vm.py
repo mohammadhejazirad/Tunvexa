@@ -64,6 +64,7 @@ grep -qw tvxlab=systemd /proc/cmdline
 mount -t ext4 /dev/vda /home
 mkdir -p /home/lab /dev/pts
 mount -t devpts devpts /dev/pts
+chmod 666 /dev/ptmx
 chown 1000:1000 /home/lab /lab/tunvexa /lab/tunvexa-core
 chmod 700 /home/lab
 chmod 755 /
@@ -376,11 +377,12 @@ def main(out, kernel):
                 # Keep terminal control sequences and transient machine identifiers
                 # from systemd's serial console out of test output.
                 for line in data.splitlines():
-                    if line.startswith(('{"schema_version"', "systemd ", "TVX_SYSTEMD_", "PASS ", "Verified sing-box")):
+                    if "terminal_linux_test.go:" in line or line.startswith(('{"schema_version"', "systemd ", "TVX_SYSTEMD_", "PASS ", "Verified sing-box")):
                         print(ascii(line)[1:-1])
         if ("TVX_SYSTEMD_FAIL" in data or "PASS managed tunnel rollback" not in data
                 or "PASS installed user unit supervised split tunnel" not in data
                 or any(data.splitlines().count("PASS approved tunnel " + label) != 1 for label in EXTRA)
+                or data.count("PASS installed terminal review") != 1
                 or data.count("PASS owner-only peer access") != 2
                 or "PASS rejected credential rotation" not in data
                 or data.count("PASS measured tunnel") != 6 or data.count("TVX_SYSTEMD_INSTALLED") != 1

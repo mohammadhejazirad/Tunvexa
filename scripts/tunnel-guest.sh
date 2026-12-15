@@ -41,6 +41,7 @@ await_state() {
         j=$((j+1))
         sleep .08
     done
+    if [ -e /run/terminal-result ]; then grep 'terminal_linux_test.go:' /run/terminal-result || true; fi
     echo "TVX_SYSTEMD_MISSING_$1"
     echo "$result"
     exit 1
@@ -258,6 +259,25 @@ for proto in vless vmess; do
         cli disconnect | grep -q '"state":"Disconnecting"'
         await_state Disconnected
         safe
+        echo TVX_SYSTEMD_PTY
+        as_user /lab/network.test -test.run='^TestServiceTerminal$' >/run/terminal-result 2>&1 &
+        terminal=$!
+        await_state Verifying
+        heartbeat terminal-primary
+        (echo terminal-second; sleep 4) | login >/run/terminal-login &
+        await_state Connected
+        grep -qx terminal-second /run/terminal-login
+        if ! wait "$terminal"; then
+            grep 'terminal_linux_test.go:' /run/terminal-result || true
+            exit 1
+        fi
+        grep -qx PASS /run/terminal-result
+        cli status | grep -q '"state":"Connected"'
+        as_user /lab/network.test -test.run='^TestServiceTransfer$'
+        cli disconnect | grep -q '"state":"Disconnecting"'
+        await_state Disconnected
+        safe
+        echo "PASS installed terminal review, cancel, activation and tunnel transfer after UI SIGKILL"
         plan=$(review | sed -n 's/.*"plan_id":"\([0-9a-f]*\)".*/\1/p')
         launch
         await_state Verifying

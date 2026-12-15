@@ -16,12 +16,13 @@ import (
 )
 
 type Runtime struct {
-	Auth        *profiles.LocalAuth
-	Managed     bool
-	Restore     bool
-	Store       Store
-	Core, Probe string
-	Ports       engine.Ports
+	Auth         *profiles.LocalAuth
+	Managed      bool
+	TunnelReview bool
+	Restore      bool
+	Store        Store
+	Core, Probe  string
+	Ports        engine.Ports
 }
 type Report struct {
 	Distribution string              `json:"distribution,omitempty"`
@@ -116,7 +117,7 @@ func (a Runtime) StartTunnel(ctx context.Context, id, plan string, retry bool) (
 	if e != nil {
 		return engine.State{}, e
 	}
-	if !storage.ValidBinding(plan) || !hmac.Equal([]byte(tunnelApproval(current.Approval, binding)), []byte(plan)) {
+	if ctx.Err() != nil || !storage.ValidBinding(plan) || !hmac.Equal([]byte(tunnelApproval(current.Approval, binding)), []byte(plan)) {
 		return engine.State{}, domain.Fail(domain.Policy, "Tunnel plan changed. Review a fresh dry run before activation.")
 	}
 	return engine.StartTunnel(a.Store.Dir, id, current.Approval, out, retry)

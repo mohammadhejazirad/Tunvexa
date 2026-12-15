@@ -24,6 +24,7 @@ import (
 var pages = []string{"Dashboard", "Profiles", "Subscriptions", "Diagnostics", "Help", "Routing & DNS", "Engine Manager", "Settings", "Logs", "Import"}
 
 type model struct {
+	review *tunnelReview
 	navigation
 	ctx                            context.Context
 	runtime                        app.Runtime
@@ -298,8 +299,26 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch v := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = v.Width, v.Height
+		if m.review != nil {
+			m.review.offset = 0
+		}
 		if m.field != "" {
 			m.input.SetWidth(max(10, min(m.w-10, 52)))
+		}
+		return m, nil
+	case reviewResult:
+		m.cancel = nil
+		if m.quitting {
+			return m, tea.Quit
+		}
+		switch {
+		case v.err != nil:
+			m.notice = domain.Public(v.err).Message
+		case !m.canReview() || v.review.id != m.selected() || v.review.plan.Approval == "" || len(v.review.plan.Blockers) > 0:
+			m.notice = "Tunnel unavailable. Recheck the selected profile and service."
+		default:
+			m.review = &v.review
+			m.notice = ""
 		}
 		return m, nil
 	case inspection:
@@ -309,7 +328,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case tea.MouseClickMsg:
-		if m.mouse && m.field == "" && v.Button == tea.MouseLeft && m.w >= 100 && m.h >= 28 && v.X >= 1 && v.X <= 25 && v.Y >= 3 {
+		if m.mouse && m.review == nil && m.cancel == nil && m.field == "" && v.Button == tea.MouseLeft && m.w >= 100 && m.h >= 28 && v.X >= 1 && v.X <= 25 && v.Y >= 3 {
 			index := v.Y - 3
 			if len(pages) <= 8 {
 				if index%2 != 0 {
@@ -323,7 +342,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case tea.MouseWheelMsg:
-		if m.mouse && m.field == "" && (v.Button == tea.MouseWheelDown || v.Button == tea.MouseWheelUp) {
+		if m.mouse && m.review == nil && m.cancel == nil && m.field == "" && (v.Button == tea.MouseWheelDown || v.Button == tea.MouseWheelUp) {
 			key := 'j'
 			if v.Button == tea.MouseWheelUp {
 				key = 'k'
@@ -338,6 +357,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.logEvent(v.Phase)
 		}
 		m.observe(engine.State(v))
+		if m.review != nil && !m.canReview() {
+			m.review = nil
+			m.notice = "Session changed. Review the plan again."
+		}
 		next := tea.Tick(time.Second, func(time.Time) tea.Msg { return tick{} })
 		if cmd := m.maybeAuto(); cmd != nil {
 			return m, tea.Batch(cmd, next)
@@ -377,6 +400,12 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	k, ok := msg.(tea.KeyPressMsg)
+	if m.review != nil {
+		if !ok {
+			return m, nil
+		}
+		return m, m.reviewKey(k.String())
+	}
 	if m.field != "" {
 		if ok && m.field == exitPrompt {
 			switch k.String() {
@@ -452,6 +481,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if m.w < 60 || m.h < 16 {
 		return m, nil
+	}
+	if key == "m" && m.page == 1 && m.cancel == nil {
+		return m, m.reviewTunnel()
 	}
 	if key == "ctrl+p" && m.cancel == nil {
 		return m, m.ask(commands)
@@ -602,7 +634,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.page = 1
 			return m, m.ask(filter)
 		}
-		if key == "c" && m.page == 0 && m.runtime.Managed && m.state.Daemon && m.state.Phase == "Connected" {
+		if key == "c" && m.page == 0 && m.runtime.Managed && m.state.Daemon && (m.state.Phase == "Connected" || m.state.Tunnel != "" && m.state.Phase != "Failed" && m.state.Phase != "Disconnecting") {
 			return m, m.work("Disconnecting...", func(_ context.Context, a app.Runtime) (string, error) {
 				_, e := engine.Status(a.Store.Dir, true)
 				return "Disconnect requested.", e

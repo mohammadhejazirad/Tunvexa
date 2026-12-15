@@ -273,6 +273,9 @@ func (m *model) content(w, h int) []string {
 			rows = append(rows, fmt.Sprintf("%d entries    s Sort / %s     * Favorites", len(entries), order),
 				"a URI   i File   / Search   f Star   n Rename   v Test",
 				"Space Select   Ctrl+A All   Delete   o Columns   Enter Connect")
+			if m.canReview() {
+				rows = append(rows, "Enter Proxy    m Review tunnel plan")
+			}
 			for i := start; i < min(start+count, len(entries)); i++ {
 				p := entries[i]
 				flag := " "
@@ -373,6 +376,9 @@ func (m *model) View() tea.View {
 		v.AltScreen = true
 		return v
 	}
+	if m.review != nil {
+		return m.reviewView()
+	}
 	w := min(136, m.w) - 2
 	h := min(40, m.h) - 5
 	brand := "TUNVEXA   /   Connect. Route. Protect."
@@ -406,6 +412,9 @@ func (m *model) View() tea.View {
 		if m.state.Tunnel != "" {
 			note = "Tunnel Mode requires live SSH management."
 		}
+	}
+	if m.state.Tunnel != "" && m.state.Phase == "Verifying" && m.runtime.Managed && m.page == 0 && !m.locked {
+		note = "Keep SSH active. Open a second login. c Cancel."
 	}
 	if m.session && m.state.Phase == "Connected" {
 		note = "Verified through SOCKS and HTTP. Press c to disconnect."
