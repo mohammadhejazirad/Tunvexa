@@ -22,8 +22,7 @@ jobs:
             tools/core/go.sum
       - name: Install isolated desktop lab dependencies
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends dbus-daemon dconf-cli dconf-service dconf-gsettings-backend libglib2.0-bin gsettings-desktop-schemas
+          sh scripts/runner-apt.sh desktop
       - run: make integration matrix stress OUT="$RUNNER_TEMP/build"
         env:
           TVX_GNOME_TEST: '1'

@@ -26,8 +26,7 @@ jobs:
             tools/core/go.sum
       - name: Prepare installer tools on the disposable runner
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends msitools wixl squashfs-tools libarchive-tools zstd
+          sh scripts/runner-apt.sh packaging
           sh scripts/appimage-inputs.sh "$RUNNER_TEMP/appimage-inputs"
       - name: Build, check contents and exercise isolated dpkg transactions
         run: make package OUT="$RUNNER_TEMP/build"
