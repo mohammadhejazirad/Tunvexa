@@ -31,6 +31,20 @@ with tempfile.TemporaryDirectory() as work:
     (home / ".local").symlink_to(home)
     run("install", "--user", "--yes", code=7)
     (home / ".local").unlink()
+    # Reproduce a common group-writable ~/.local/lib without changing the
+    # developer's home or implicitly repairing application-independent paths.
+    shared = home / ".local/lib"
+    shared.parent.mkdir(mode=0o700)
+    shared.mkdir(mode=0o700)
+    shared.chmod(0o775)
+    for flag in ("--dry-run", "--yes"):
+        run("install", "--user", flag, code=7)
+        assert shared.stat().st_mode & 0o777 == 0o775
+        assert not list(shared.iterdir()) and not (home / ".config").exists()
+    shared.chmod(0o755)
+    run("install", "--user", "--dry-run")
+    assert not list(shared.iterdir()) and not (home / ".config").exists()
+    print("PASS shared install parent refused without modifying existing permissions")
     run("install", "--user", "--yes")
     run("install", "--user", "--yes", code=7)
     assert unit.read_bytes() == Path("packaging/linux/systemd/tunvexad.service").read_bytes()

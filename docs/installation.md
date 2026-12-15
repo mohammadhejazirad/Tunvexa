@@ -30,6 +30,8 @@ app="$HOME/.local/lib/tunvexa/tunvexa"
 
 This stages the running controller, the verified worker and an ownership marker under ~/.local/lib/tunvexa. It also writes ~/.config/systemd/user/tunvexad.service. No system service, PATH, shell startup, driver, DNS, firewall or autostart change is made. The unit assumes a conventional home and default user unit search path. Existing symlinks, unknown payload files, a modified unit and shared write permissions can block setup. The current installer supports no privileged tunnel helper.
 
+If a dry run reports an installation conflict, inspect the ownership and write bits on the home directory, ~/.local, ~/.local/lib, ~/.config, ~/.config/systemd and ~/.config/systemd/user. For example, an existing ~/.local/lib with mode 0775 permits group writes and is refused even if the group currently contains only one account. The installer never adjusts existing permissions. Use portable mode in an owned private directory if these shared permissions are intentional. Consult the administrator before changing any shared path.
+
 The last command runs the service in the foreground. In a separate terminal, use `"$app" service status` and the [managed connection commands](cli.md#linux-user-daemon). To use systemd instead, first stop that foreground service. On an authorized machine with a running user manager, the following commands opt into automatic startup.
 
 ```sh
