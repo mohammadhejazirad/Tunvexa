@@ -131,3 +131,9 @@ tunvexa ip [--refresh]
 ```
 
 `import` stores valid profiles and does not fetch bare HTTPS URLs. `ip` sends a request only through a connected loopback SOCKS port. `profiles list --sort` accepts `label`, `protocol`, `updated` and `latency`. Details are in [import and export](import-export.md), [migration](migration-from-v2rayn.md) and [IP detection](ip-detection.md).
+
+## Emergency network recovery on Linux
+
+`tunvexa recover --yes` requests rollback of an abandoned lease through the [systemd recovery socket](network-recovery.md#recovery-service). It accepts no workspace, profile, passphrase, executable or routing arguments. It cannot start a connection. The portable build and ordinary user installer provide no recovery service. A missing service returns code 3. Without explicit confirmation or authorization the request fails with code 4.
+
+Success distinguishes an absent journal from completed rollback. An active lease, surviving TUN interface, invalid signature, unexpected boot or namespace, concurrent modification or unknown result requires inspection. Preserve the journal and key. Do not delete policy rules, reset the firewall or change default routes to force a retry.

@@ -34,10 +34,12 @@ A checked item represents a narrow development result. Every gate remains open u
 
 ## G4 — Tunnel
 
-- [x] Use isolated Linux namespaces for 18 full or split cases, dual-stack traffic and IPv4 DNS routing policy, MTU, main table preservation, leak probes, custom-port SSH continuity and fresh logins. Restart workers and recheck payloads.
+- [x] Use isolated Linux namespaces for 22 full or split cases, dual-stack traffic and IPv4 DNS routing policy, MTU, main table preservation, leak probes, custom-port SSH continuity and fresh logins. Restart workers and recheck payloads.
 - [x] Test watchdog timeout, EOF, management loss, gateway, address, policy, link and resolver drift, corrupt journal, watchdog death, repeated recovery and foreign nftables mutation. Repeat the network suite inside KVM and verify a live full tunnel after a brief deep sleep.
 - [x] Reboot an isolated VM during a confirmed TUN lease. Reject stale rollback and conflicting state. Verify unchanged archive bytes, fresh SSH and a new full data path in the original workspace.
 - [x] Authenticate journals with a private key. Exercise seven SIGKILL points, tamper refusal and repeated recovery followed by SSH checks.
+- [x] Restrict the standalone watchdog to CAP_NET_ADMIN. Test PID, UID, stale confirmation, additional descriptors, competing workspace, retained TUN, SIGTERM, short guest sleep and expiry during longer sleep.
+- [x] Use the real CLI and systemd socket to recover an interrupted signed lease in KVM. Verify both SSH logins and idempotence. Deny another UID even with group access.
 - [ ] Test least-privilege service installation, driver identity, default owner exclusivity, full and split policies, IPv4/IPv6, MTU, endpoint exclusion, management route discovery, DNS, firewall and leak read-back.
 - [ ] Confirm an independent rollback watchdog and owner-aware recovery across SSH loss, stale generation, concurrent changes, crash, suspend, reboot, interface change and failed reconnect. Use disposable VMs with out-of-band consoles. Never test route replacement on an unmanaged remote host.
 
@@ -68,7 +70,7 @@ A checked item represents a narrow development result. Every gate remains open u
 
 - [x] Run Go race tests, parser and local control fuzz smoke, vault tampering, lock conflicts, permission and symlink checks, CLI redaction, worker pin rejection and Go vulnerability scans.
 - [x] Fuzz WireGuard and OpenVPN parsers, scan Git history and check Go vulnerabilities in a separately built and verified Xray module and binary.
-- [x] Check the Go modules and standard library of all six pairs and the optional Xray binary with offline OSV data. Require a known-advisory control and complete version coverage.
+- [x] Check the Go modules and standard library of all six pairs and separate Xray and helper binaries with offline OSV data. Require a known-advisory control and complete version coverage.
 - [ ] Extend fuzzing to remaining parsers and IPC lifecycle, cross-account authentication, privileged operations, crash artifacts, archive processing, dependency provenance, OS and external engine advisories, bounded redacted logging and opt-in support bundles. Measure resource limits and a continuous 24-hour soak with changing networks.
 
 ## G9 — Release
