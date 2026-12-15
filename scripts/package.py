@@ -11,6 +11,11 @@ import tarfile
 import tempfile
 import zipfile
 
+from package_payload import base_files, verify_archive
+
+if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
+    sys.exit("Packaging requires Python assertions for the transaction checks.")
+
 out = Path(sys.argv[1]).absolute()
 packages = out / "packages"
 packages.mkdir(mode=0o700, exist_ok=True)
@@ -35,10 +40,6 @@ def portable(target, files):
             for key, path in files.items():
                 entry = zipfile.ZipInfo(key)
                 archive.writestr(entry, path.read_bytes(), compress_type=zipfile.ZIP_DEFLATED)
-        with zipfile.ZipFile(dest) as archive:
-            assert archive.namelist() == list(files)
-            for key, path in files.items():
-                assert archive.read(key) == path.read_bytes()
     else:
         dest = packages / (name + ".tar.gz")
         with dest.open("wb") as stream:
@@ -50,10 +51,7 @@ def portable(target, files):
                         info.mode = 0o700 if key.startswith("tunvexa") else 0o600
                         with path.open("rb") as src:
                             archive.addfile(info, src)
-        with tarfile.open(dest) as archive:
-            assert archive.getnames() == list(files)
-            for key, path in files.items():
-                assert archive.extractfile(key).read() == path.read_bytes()
+    verify_archive(dest, files)
     record(dest, target, sum(p.stat().st_size for p in files.values()))
 
 
@@ -75,6 +73,7 @@ def dpkg(package, stage):
                    "--admindir=" + str(database), "--log=" + str(root / "dpkg.log")]
         older = root / "earlier.deb"
         native(stage, "amd64", 1, "deb", older)
+        sp.run([sys.executable, "scripts/package-verify.py", older, stage], check=True)
         sentinel = root / "home/test/vault"
         sentinel.parent.mkdir(parents=True)
         sentinel.write_bytes(os.urandom(64))
@@ -134,11 +133,7 @@ for system in ["linux", "windows", "darwin"]:
         target = system + "-" + arch
         folder = out / "cross" / target
         sp.run([sys.executable, "scripts/inventory.py", folder, target], check=True)
-        suffix = ".exe" if system == "windows" else ""
-        files = {f + suffix: folder / (f + suffix) for f in ["tunvexa", "tunvexa-core"]}
-        files.update({f: folder / f for f in ["THIRD_PARTY_NOTICES.md", "sbom.cdx.json"]})
-        files.update({f: Path(f) for f in ["LICENSE", "NOTICE", "README.md", "README.fa.md"]})
-        files["GPL-3.0.txt"] = Path("docs/licenses/GPL-3.0.txt")
+        files = base_files(folder, target)
         portable(target, files)
         if system == "linux":
             linux(target, arch, files)

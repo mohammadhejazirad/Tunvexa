@@ -23,7 +23,7 @@ jobs:
       - name: Build, check contents and exercise isolated dpkg transactions
         run: make package OUT="$RUNNER_TEMP/build"
       - name: Check all 14 base package inventories and file digests
-        run: python3 scripts/package-report.py "$RUNNER_TEMP/build" --base-only > "$RUNNER_TEMP/build/packages/verified-sizes.json"
+        run: python3 scripts/package-report.py "$RUNNER_TEMP/build" --base-only
       - run: python3 scripts/package_report_test.py "$RUNNER_TEMP/build"
       - run: python3 scripts/macos-test.py "$RUNNER_TEMP/build"
       - name: Preserve internal verification packages

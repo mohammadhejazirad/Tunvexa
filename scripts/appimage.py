@@ -6,8 +6,12 @@ from pathlib import Path
 import shutil
 import subprocess as sp
 import sys
-import tarfile
 import tempfile
+
+from package_payload import base_files, verify_archive
+
+if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
+    sys.exit("Packaging requires Python assertions for the transaction checks.")
 
 os.umask(0o077)
 out = Path(sys.argv[1]).absolute()
@@ -37,13 +41,8 @@ with tempfile.TemporaryDirectory() as work:
         app = root / arch
         app.mkdir()
         target = "internal-linux-" + arch
-        with tarfile.open(out / "packages" / (target + ".tar.gz")) as archive:
-            for entry in archive:
-                if not entry.isreg() or Path(entry.name).name != entry.name or entry.size > 50_000_000:
-                    raise ValueError("Invalid generated base archive")
-            archive.extractall(app, filter="data")
-        for file in ("tunvexa", "tunvexa-core"):
-            assert (app / file).read_bytes() == (out / "cross" / ("linux-" + arch) / file).read_bytes()
+        files = base_files(out / "cross" / ("linux-" + arch), "linux-" + arch)
+        verify_archive(out / "packages" / (target + ".tar.gz"), files, app)
         (app / "AppRun").symlink_to("tunvexa")
         (app / "tunvexa.desktop").write_text(
             "[Desktop Entry]\nType=Application\nName=Tunvexa Internal\nTerminal=true\n"

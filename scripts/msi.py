@@ -8,7 +8,11 @@ import subprocess as sp
 import sys
 import tempfile
 import uuid
-import zipfile
+
+from package_payload import base_files, verify_archive
+
+if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
+    sys.exit("Packaging requires Python assertions for the transaction checks.")
 
 os.umask(0o077)
 out = Path(sys.argv[1]).absolute()
@@ -25,20 +29,16 @@ for arch, machine, template in [("amd64", 0x8664, "x64"), ("arm64", 0xaa64, "Arm
         items = []
         refs = []
         target = "internal-windows-" + arch
-        with zipfile.ZipFile(out / "packages" / (target + ".zip")) as archive:
-            for index, info in enumerate(archive.infolist()):
-                name = info.filename
-                if Path(name).name != name or not all(c.isalnum() or c in ".-_" for c in name):
-                    raise ValueError("Invalid generated filename")
-                data = archive.read(name)
-                if name.endswith(".exe"):
-                    pe, = struct.unpack_from("<I", data, 60)
-                    assert data[pe:pe+4] == b"PE\0\0" and struct.unpack_from("<H", data, pe+4)[0] == machine
-                    assert data == (out / "cross" / ("windows-" + arch) / name).read_bytes()
-                (root / name).write_bytes(data)
-                items.append(f'<Component Id="C{index}" Guid="{guid(name)}" Win64="yes">'
-                             f'<File Id="F{index}" Name="{name}" Source="{name}" KeyPath="yes"/></Component>')
-                refs.append(f'<ComponentRef Id="C{index}"/>')
+        files = base_files(out / "cross" / ("windows-" + arch), "windows-" + arch)
+        verify_archive(out / "packages" / (target + ".zip"), files, root)
+        for index, name in enumerate(files):
+            if name.endswith(".exe"):
+                data = (root / name).read_bytes()
+                pe, = struct.unpack_from("<I", data, 60)
+                assert data[pe:pe+4] == b"PE\0\0" and struct.unpack_from("<H", data, pe+4)[0] == machine
+            items.append(f'<Component Id="C{index}" Guid="{guid(name)}" Win64="yes">'
+                         f'<File Id="F{index}" Name="{name}" Source="{name}" KeyPath="yes"/></Component>')
+            refs.append(f'<ComponentRef Id="C{index}"/>')
         # The components contain only files, without launchers or custom actions.
         # wixl 0.106 emits 64-bit components. Set the MSI architecture separately.
         wix = f"""<Wix xmlns="http://schemas.microsoft.com/wix/2006/wi">

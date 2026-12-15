@@ -101,6 +101,7 @@ network-wg: build helper
 
 .PHONY: package
 package: cross
+	python3 scripts/package_payload_test.py
 	GOBIN="$(abspath $(OUT))" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2
 	python3 scripts/package.py "$(OUT)"
 	cd "$(OUT)/packages" && sha256sum --check SHA256SUMS

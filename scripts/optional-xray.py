@@ -8,6 +8,11 @@ import sys
 import tarfile
 import tempfile
 
+from package_payload import verify_archive
+
+if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
+    sys.exit("Packaging requires Python assertions for the transaction checks.")
+
 os.umask(0o077)
 out = Path(sys.argv[1]).absolute()
 inventory = out / "optional-xray"
@@ -32,13 +37,8 @@ with bundle.open("wb") as stream:
                 with path.open("rb") as data:
                     archive.addfile(entry, data)
 
-with tempfile.TemporaryDirectory() as work, tarfile.open(bundle) as archive:
-    assert archive.getnames() == list(members)
-    for entry in archive:
-        source = members[entry.name]
-        assert entry.isreg() and entry.size == source.stat().st_size
-        assert archive.extractfile(entry).read() == source.read_bytes()
-    archive.extractall(work, filter="data")
+with tempfile.TemporaryDirectory() as work:
+    verify_archive(bundle, members, Path(work))
     executable = Path(work) / "tunvexa-xray"
     sp.run([out / "tunvexa", "engines", "verify", "--engine", "xray", "--file", executable], check=True)
 

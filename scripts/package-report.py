@@ -30,12 +30,24 @@ def unique(pairs):
 def verify(root, base_only):
     report = {}
     for folder in ("packages",) if base_only else ("packages", "msi", "appimage"):
-        entries = json.loads((root / folder / "sizes.json").read_bytes(), object_pairs_hook=unique)
+        manifest = root / folder / "sizes.json"
+        if (manifest.parent.is_symlink() or manifest.is_symlink() or not manifest.is_file()
+                or not 0 < manifest.stat().st_size <= 1 << 20):
+            raise ValueError(f"invalid {folder} inventory file")
+        entries = json.loads(manifest.read_bytes(), object_pairs_hook=unique)
         expected = {name: target for f, name, target in matrix() if folder == f}
-        if set(entries) != set(expected):
+        contents = {p.name for p in manifest.parent.iterdir()}
+        if set(entries) != set(expected) or contents != set(expected) | {"sizes.json", "SHA256SUMS"}:
             raise ValueError(f"incomplete or unexpected {folder} inventory")
+        fields = {"package", "payload", "sha256"}
+        if folder == "packages":
+            fields.add("target")
+        if folder == "appimage":
+            fields.add("runtime")
         for name, target in expected.items():
             entry = entries[name]
+            if set(entry) != fields:
+                raise ValueError(f"unexpected fields for {name}")
             if entry.setdefault("target", target) != target:
                 raise ValueError(f"wrong target for {name}")
             path = root / folder / name
@@ -44,10 +56,20 @@ def verify(root, base_only):
             for key in ("package", "payload"):
                 if type(entry[key]) is not int or not 0 < entry[key] <= LIMIT:
                     raise ValueError(f"{name} exceeds budget or has invalid {key} size")
+            if folder == "appimage":
+                runtime = entry["runtime"]
+                if (type(runtime) is not int or not 0 < runtime < entry["package"]
+                        or runtime + entry["payload"] > LIMIT):
+                    raise ValueError(f"invalid runtime size or combined footprint for {name}")
             with path.open("rb") as stream:
                 if file_digest(stream, "sha256").hexdigest() != entry["sha256"]:
                     raise ValueError(f"incorrect digest for {name}")
             report[name] = entry
+        sums = manifest.parent / "SHA256SUMS"
+        data = "".join(f"{entries[name]['sha256']}  {name}\n" for name in sorted(expected)).encode()
+        if (sums.is_symlink() or not sums.is_file() or sums.stat().st_size != len(data)
+                or sums.read_bytes() != data):
+            raise ValueError(f"invalid {folder} checksum list")
     return report
 
 

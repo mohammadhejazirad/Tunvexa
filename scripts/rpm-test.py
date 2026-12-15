@@ -6,6 +6,9 @@ import subprocess as sp
 import sys
 import tempfile
 
+if not __debug__ or os.environ.get("PYTHONOPTIMIZE"):
+    sys.exit("Packaging requires Python assertions for the transaction checks.")
+
 out = Path(sys.argv[1]).absolute()
 package = out / "packages/tunvexa-internal-0.0.0-2-x86_64.rpm"
 if os.geteuid() == 0:
