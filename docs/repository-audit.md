@@ -59,3 +59,9 @@ This is a remaining-effort estimate based on the [open acceptance register](test
 | Total | 28–47 |
 
 A team with three experienced engineers covering the three platforms in parallel could plan around 12–20 calendar weeks given immediate access to the labs, credentials and reviewers. One full-time engineer would need roughly 7–11 months. Re-estimate after the first native Windows and macOS data transfers and independently verified Linux service installation. Driver redistribution, Apple entitlements, authorized MFA testing, independent audit, licensing, branding and signing approvals can extend the critical path. There is no committed release date.
+
+## Stabilization update
+
+The original snapshot above predates [PR 9](https://github.com/mohammadhejazirad/Tunvexa/pull/9). Protection now requires a PR, a current base and the GitHub Actions check named Tunvexa required verification on main, including for administrators. Force pushes and deletions are disabled. The technical merge policy sets zero mandatory human reviews. Production approval remains separate.
+
+The eight Dependabot proposals were checked again against 9974c78 with separate merge trees. Both Actions proposals conflict with workflow restructuring. All six Go proposals merged textually in isolated archives. The repeat-build verifier refused every candidate. Both Brotli changes produced amd64 and arm64 worker prefixes 6e13e1df and 339e0687. Both compress changes produced cb34f4b0 and 53463de2. The two gRPC changes left workers unchanged but changed the stock peer to fa70102b and af32184d, and the amd64 diagnostic peer to bee3f761. These prefixes are for diagnosis only. Keep the existing pins until review of the affected dependencies, rebuilt inventories, scans and native tests on the merged base.

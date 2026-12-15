@@ -5,7 +5,8 @@ Reviewed 2026-12-16. All targets remain blocked for production. A PASS applies o
 | Target | amd64 native | arm64 native | Evidence and limitations |
 |---|---|---|---|
 | Ubuntu 26.04.1 LTS, Linux 7.0.0-48-generic | PASS, limited lab | NOT RUN | glibc, foreground and user daemon proxy, local installer, CLI and PTY. TUN, nftables, native VPN and recovery in [isolated tests](network-recovery.md). |
-| Ubuntu 22.04 and 24.04 LTS | NOT RUN | NOT RUN | Hosted CI configuration has no observed result here. |
+| Ubuntu 22.04 LTS | NOT RUN | NOT RUN | Native tests pending. |
+| Ubuntu 24.04 LTS | PASS, limited CI | PASS, limited CI | [Linux ARM64](https://github.com/mohammadhejazirad/Tunvexa/actions/runs/49658892775/job/152951785674) ran all 33 proxy cases against stock sing-box, 100 cycles, user install, daemon restart and four terminal sizes at 424f8ab. No ARM64 tunnel assertion. |
 | Debian stable and previous stable | NOT RUN | NOT RUN | A disposable dpkg root on Ubuntu tested DEB operations. |
 | Fedora stable | NOT RUN | NOT RUN | RPM tools on Ubuntu tested a disposable root. |
 | Rocky Linux 9 and 10 | NOT RUN | NOT RUN | RPM payload only. |
@@ -19,8 +20,8 @@ Reviewed 2026-12-16. All targets remain blocked for production. A PASS applies o
 | NixOS | NOT RUN | NOT RUN | Fixed executable paths and service integration need adaptation. |
 | Windows 11 | NOT RUN | NOT RUN | ZIP and MSI built. Requires native ACLs, named pipe, service, network APIs and signed drivers. |
 | Supported Windows Server releases | NOT RUN | NOT RUN | Requires independent server and headless checks. |
-| Supported macOS releases | NOT RUN | NOT RUN | Intel and Apple Silicon archives built. Native utun, helper, launchd, signing and notarization outstanding. |
+| macOS 26 | PASS, PKG inspection only | NOT RUN | Intel and Apple Silicon archives built. Native utun, helper, launchd, signing and notarization outstanding. |
 
 The developer host ran the ordinary account builds. The [KVM launcher](../scripts/network-vm.py) used a minimal Ubuntu kernel and userspace in an isolated guest with a serial console. A dedicated [ocserv guest](../scripts/ocserv-vm.py) tested OpenConnect. Guest tests used no desktop or external NIC. No host routing, DNS, firewall or autostart change was made.
 
-Cross-compilation passed for all [six pairs](size-report.md). The base worker is authorized only on Linux amd64. Other architectures lack runtime authorization and have no accepted native results. A separate [systemd guest](network-recovery.md#user-service-manager) verified the installed user unit at startup and after SIGKILL. OpenRC boot integration, iptables, NetworkManager, systemd-resolved, resolvconf, desktop system proxy and host tunnel activation remain unverified or unavailable. The lab routes existing non-stub resolver addresses through the tunnel.
+Cross-compilation passed for all [six pairs](size-report.md). The base worker is authorized on Linux amd64 and arm64. Windows and Apple parser jobs do not validate networking. A separate [systemd guest](network-recovery.md#user-service-manager) verified the installed user unit at startup and after SIGKILL. OpenRC boot integration, iptables, NetworkManager, systemd-resolved, resolvconf, full desktop integration and host tunnel activation remain unverified or unavailable. The lab routes existing non-stub resolver addresses through the tunnel.
