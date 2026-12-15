@@ -71,6 +71,7 @@ A checked item represents a narrow development result. Every gate remains open u
 - [x] Run the installed user unit in a systemd guest, enable it explicitly, reboot, check permissions, verify automatic and manual restart, stop, disable and remove it.
 - [x] Run the APK user service in a real OpenRC user runlevel. Check restart after SIGKILL, explicit restart, shutdown, disable and removal.
 - [x] Reject malformed local tar and ZIP payloads, unexpected Linux package paths, ownership, permissions, extended attributes and DEB hooks. Test staging collisions, disabled assertions and altered inventories. Rebuild all 18 packages and validate the separate Xray archive.
+- [x] Verify per-user MSI installation, execution, missing worker repair and removal on [both Windows architectures](packaging.md).
 - [ ] Exercise signed offline bundles, archive attacks, downgrade and replay controls, native package installation, reinstall, upgrade, rollback, migration, repair, uninstall, purge and preservation of secrets. Include service managers, no-init Linux, FUSE fallback and all six target architectures.
 
 ## G8 — Security and durability
