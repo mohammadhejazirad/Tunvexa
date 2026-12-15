@@ -1,6 +1,7 @@
 """Loopback-only CLI test with a real upstream proxy and TLS origin."""
 import base64
 import hashlib
+import http.client
 import http.server
 import json
 import os
@@ -18,6 +19,7 @@ import time
 EXPECTED = "3ff581e904df6c36f2fa55669fb0fe48a8c8f19f3e88e926081bd6e944f8fa8e"
 HOST = "127.0.0.1"
 body = secrets.token_bytes(32768)
+large = secrets.token_bytes(2 ** 20)
 
 
 class Handler(http.server.BaseHTTPRequestHandler):
@@ -39,9 +41,10 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.wfile.write(self.server.feed)
             return
         self.send_response(200)
-        self.send_header("Content-Length", str(len(body)))
+        payload = large if self.path == "/bulk" else body
+        self.send_header("Content-Length", str(len(payload)))
         self.end_headers()
-        self.wfile.write(body)
+        self.wfile.write(payload)
 
     def log_message(self, *args):
         pass
@@ -64,7 +67,7 @@ def run(binary, directory):
     cert, key = directory / "cert.pem", directory / "key.pem"
     subprocess.run(["openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048",
                     "-subj", "/CN=localhost", "-addext", "subjectAltName=IP:127.0.0.1,DNS:origin.invalid",
-                    "-days", "1", "-keyout", key, "-out", cert],
+                    "-days", "3", "-keyout", key, "-out", cert],
                    stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
     env = dict(os.environ, SSL_CERT_FILE=str(cert))
     origin = http.server.ThreadingHTTPServer((HOST, 0), Handler)
@@ -246,6 +249,7 @@ sys.stdout.buffer.write(conn.getresponse().read())
             time.sleep(.1)
         else:
             raise TimeoutError("Daemon failed to start")
+        requested = time.monotonic()
         assert call("connect", "--profile", identifier, "--mode", "proxy", "--daemon",
                     "--auto-reconnect", "--probe", url, "--http-port", str(http_port),
                     "--socks-port", str(socks))["state"] == "Validating"
@@ -260,13 +264,85 @@ sys.stdout.buffer.write(conn.getresponse().read())
             raise TimeoutError("Daemon did not reverify both listeners")
 
         first = connected()
+        print(f"Managed connection with vault unlock and polling: {(time.monotonic()-requested)*1000:.2f} ms")
         assert call("reconnect")["state"] == "Reconnecting"
         second = connected(first)
         children = {int(pid) for source in Path(f"/proc/{process.pid}/task").glob("*/children")
                     for pid in source.read_text().split()}
         assert len(children) == 1
         os.kill(children.pop(), signal.SIGKILL)
-        connected(second)
+        latest = connected(second)
+        duration = int(os.environ.get("TVX_SAMPLE_SECONDS", "0"))
+        if duration:
+            from statistics import median
+
+            def worker():
+                ids = {int(pid) for source in Path(f"/proc/{process.pid}/task").glob("*/children")
+                       for pid in source.read_text().split()}
+                assert len(ids) == 1
+                return ids.pop()
+
+            def cpu(pid):
+                values = Path(f"/proc/{pid}/stat").read_text().split()
+                return sum(int(x) for x in values[13:15]) / os.sysconf("SC_CLK_TCK")
+
+            trust = ssl.create_default_context(cafile=str(cert))
+
+            def transfer(port, username=None):
+                client = http.client.HTTPSConnection(HOST, port, context=trust, timeout=6)
+                headers = {}
+                if username:
+                    token = base64.b64encode((username + ":" + password).encode()).decode()
+                    headers["Proxy-Authorization"] = "Basic " + token
+                client.set_tunnel("origin.invalid", origin.server_port, headers=headers)
+                try:
+                    client.request("GET", "/bulk")
+                    response = client.getresponse()
+                    assert response.status == 200 and response.read() == large
+                finally:
+                    client.close()
+
+            def speed(port, user=None):
+                start = time.monotonic()
+                for _ in range(8):
+                    transfer(port, user)
+                return 8 * len(large) / (time.monotonic() - start) / 1e6
+
+            direct, managed = [], []
+            for _ in range(5):
+                direct.append(speed(remote_port, "lab"))
+                managed.append(speed(http_port))
+            print(f"Median HTTPS MB/s upstream={median(direct):.2f} managed={median(managed):.2f}", flush=True)
+            started = time.monotonic()
+            deadline = started + duration
+            restart_at = started + 1800
+            attempts = 0
+            while time.monotonic() < deadline:
+                w = worker()
+                cpus = [cpu(pid) for pid in [process.pid, w]]
+                baseline = time.monotonic()
+                for _ in range(30):
+                    transfer(http_port)
+                    assert call("status")["state"] == "Connected"
+                    time.sleep(max(0, min(10, deadline-time.monotonic())))
+                    if time.monotonic() >= min(deadline, restart_at):
+                        break
+                elapsed = time.monotonic() - baseline
+                for index, pid in enumerate([process.pid, w]):
+                    load = (cpu(pid)-cpus[index])*100/elapsed
+                    fds = len(list(Path(f"/proc/{pid}/fd").iterdir()))
+                    print(f"elapsed={time.monotonic()-started:.1f} process={index} rss={rss(pid)} "
+                          f"fds={fds} cpu={load:.3f}%", flush=True)
+                if time.monotonic() >= restart_at:
+                    if attempts % 2:
+                        os.kill(w, signal.SIGKILL)
+                    else:
+                        call("reconnect")
+                    attempts += 1
+                    latest = connected(latest)
+                    restart_at += 1800
+            assert time.monotonic() >= deadline
+            print(f"PASS measured {duration} seconds with {attempts} scheduled restarts", flush=True)
         assert call("doctor", "--check-network", "--probe", url)["network_check"]
         assert call("disconnect")["state"] == "Disconnecting"
         for _ in range(50):

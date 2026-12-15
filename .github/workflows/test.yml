@@ -1,0 +1,28 @@
+name: Generated files, unit tests and fuzzing
+on:
+  workflow_call:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
+        with:
+          go-version: '1.27.5'
+          check-latest: false
+          cache-dependency-path: |
+            go.sum
+            go.work.sum
+            tools/core/go.sum
+      - name: Verify generated templates and module checksums
+        run: |
+          make generate
+          git diff --exit-code -- internal/ui/wizard
+          make check
+      - run: go test -parallel 4 -run '^$' -fuzz FuzzWireGuard -fuzztime=6s ./internal/wireguard

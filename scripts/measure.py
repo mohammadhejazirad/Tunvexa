@@ -22,6 +22,8 @@ files = {
     "THIRD_PARTY_NOTICES.md": out / "THIRD_PARTY_NOTICES.md",
     "sbom.cdx.json": out / "sbom.cdx.json",
     "LICENSE": Path("LICENSE"),
+    "NOTICE": Path("NOTICE"),
+    "README.fa.md": Path("README.fa.md"),
     "GPL-3.0.txt": Path("docs/licenses/GPL-3.0.txt"),
     "README.md": Path("README.md"),
 }

@@ -1,8 +1,8 @@
 # Tunvexa
 
-**Connect. Route. Protect.**
+**Connect. Route. Protect.** · [فارسی](README.fa.md)
 
-Tunvexa is an internal Go development build for an unprivileged foreground proxy. The controller and a separate worker run without a desktop, container or system service. The current lab target is **Linux amd64**. There is no public release, supported production build or installer. The intended first public version is v1.0.0.
+Tunvexa is an internal Go development build for an unprivileged foreground or daemon-managed proxy. The controller and a separate worker run without a desktop, container or system service. The current lab target is **Linux amd64**. There is no public release, supported production build or installer. The intended first public version is v1.0.0.
 
 [Compatibility](docs/compatibility.md) · [Test evidence](docs/release-evidence.md) · [Security](docs/security-model.md) · [Size measurements](docs/size-report.md)
 
@@ -21,7 +21,7 @@ bin="$HOME/.cache/tunvexa-dev/tunvexa"
 "$bin"
 ```
 
-The build verifies its sibling `tunvexa-core`. Keep both files together on a filesystem that supports Unix permissions. An unrecognized binary is rejected. This workspace has no configured project remote. No official download link is available.
+The build verifies its sibling `tunvexa-core`. Keep both files together on a filesystem that supports Unix permissions. An unrecognized binary is rejected. The configured [repository](https://github.com/mohammadhejazirad/Tunvexa) supplies the project identity. No official download link is available.
 
 ## First connection
 
@@ -54,6 +54,12 @@ Keep that process running. From a second terminal under the same account, use th
 ```
 
 For a portable workspace add `--portable --data-dir "$workspace"` to every command before the child command delimiter. See [server guidance](docs/server.md) and [the CLI contract](docs/cli.md).
+
+## Managed connections
+
+Start `tunvexa daemon run` under a user service manager. Use `tunvexa --daemon` for the dashboard or `tunvexa connect --daemon --profile "$id" --probe "$probe" --auto-reconnect` in another terminal. Check `status` for the verified state. A managed connection survives closing the dashboard. The service starts idle after a restart. [Installation and removal](docs/installation.md) describes the user unit and internal packages.
+
+Local listeners also accept `--mixed-port`, `--listen ::1` and `--auth-file`. Read the [credential requirements](docs/cli.md) before operating on a shared system. The Linux TUN and WireGuard adapters run in isolated network tests. Host tunnel activation remains blocked. [SSH safety and recovery](docs/network-recovery.md) covers the test boundary.
 
 ## Verification
 

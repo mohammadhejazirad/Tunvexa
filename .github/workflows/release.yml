@@ -1,0 +1,37 @@
+name: Release readiness audit
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: release-readiness
+  cancel-in-progress: false
+jobs:
+  gates:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Enforce protected release prerequisites
+        run: |
+          test "$GITHUB_REF" = refs/heads/main
+          test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
+          if git rev-parse --verify --quiet refs/tags/v1.0.0; then
+            echo 'The first public tag already exists. Never overwrite it.'
+            exit 1
+          fi
+          test "$(grep -c '^## G[0-9] ' docs/test-plan.md)" -eq 10
+          if grep -F -- '- [ ]' docs/test-plan.md; then
+            echo 'Release blocked by incomplete acceptance criteria.'
+            exit 1
+          fi
+          test "$(cat VERSION)" = 1.0.0
+          test -s LICENSE
+          if grep -qi 'pending owner' LICENSE; then
+            exit 1
+          fi
+  revalidate:
+    needs: gates
+    uses: ./.github/workflows/package.yml

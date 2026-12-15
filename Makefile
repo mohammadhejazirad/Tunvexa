@@ -78,3 +78,14 @@ network-wg: build
 	go test -c -o "$(OUT)/network.test" ./internal/network
 	go test -c -o "$(OUT)/engine.test" ./internal/engine
 	TVX_WG="$(WG)" python3 scripts/network-test.py "$(OUT)"
+
+.PHONY: package
+package: cross
+	GOBIN="$(abspath $(OUT))" go install github.com/goreleaser/nfpm/v2/cmd/nfpm@v2.49.2
+	python3 scripts/package.py "$(OUT)"
+	cd "$(OUT)/packages" && sha256sum --check SHA256SUMS
+
+.PHONY: soak
+soak: build
+	sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"
+	unshare --map-current-user --keep-caps --net sh -eu -c 'ip link set lo up; exec setpriv --ambient-caps=-all --inh-caps=-all --no-new-privs env TVX_SAMPLE_SECONDS=86400 python3 -u scripts/cli-test.py "$$1"' soak "$(OUT)/tunvexa"
