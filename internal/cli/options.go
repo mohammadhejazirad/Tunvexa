@@ -16,18 +16,18 @@ func (o *options) validate() error {
 		command = strings.Join(o.words[:2], " ")
 	}
 	allowed := map[string]string{
-		"": "probe theme daemon", "exec": "", "config backup": "file encrypted yes", "config restore": "file yes", "config validate": "", "version": "", "doctor": "check-network probe", "engines verify": "",
+		"": "probe theme daemon auth-file", "exec": "", "config backup": "file encrypted yes", "config restore": "file yes", "config validate": "", "version": "", "doctor": "check-network probe", "engines verify": "",
 		"profiles list": "search group tag sort favorites", "profiles show": "", "profiles import": "stdin file dry-run format group",
 		"profiles add": "stdin file dry-run format group", "profiles clone": "name", "profiles tag": "name", "profiles group": "name",
 		"profiles export": "file encrypted yes", "profiles edit": "file stdin format yes", "profiles favorite": "",
-		"profiles rename": "name", "profiles delete": "yes", "profiles test": "probe",
+		"profiles rename": "name", "profiles delete": "yes", "profiles test": "probe auth-file",
 		"subs list": "", "subs add": "name stdin direct via-proxy allow-private yes interval timeout group format", "subs show": "", "subs refresh": "direct via-proxy dry-run", "subs watch": "direct via-proxy", "subs remove": "yes",
-		"run": "profile mode probe dry-run", "daemon run": "", "reconnect": "", "service status": "", "connect": "profile mode probe dry-run daemon auto-reconnect", "proxy env": "shell", "status": "watch", "disconnect": "",
+		"run": "profile mode probe dry-run auth-file", "daemon run": "", "reconnect": "", "service status": "", "connect": "profile mode probe dry-run daemon auto-reconnect auth-file", "proxy env": "shell", "status": "watch", "disconnect": "",
 	}
 	if command == "connect" && (o.has("profile") == (len(o.words) == 2) || o.has("auto-reconnect") && !o.has("daemon") || o.has("daemon") && (o.has("dry-run") || o.has("core") || o.flags["mode"] == "tunnel")) {
 		return invalid
 	}
-	if command == "daemon run" && (o.has("passphrase-file") || o.has("socks-port") || o.has("http-port")) {
+	if command == "daemon run" && (o.has("passphrase-file") || o.has("listen") || o.has("mixed-port") || o.has("socks-port") || o.has("http-port")) {
 		return invalid
 	}
 	local, ok := allowed[command]
@@ -36,7 +36,7 @@ func (o *options) validate() error {
 	}
 	for flag := range o.flags {
 		switch flag {
-		case "json", "non-interactive", "no-color", "ascii", "core", "portable", "data-dir", "passphrase-file", "http-port", "socks-port":
+		case "json", "non-interactive", "no-color", "ascii", "core", "portable", "data-dir", "passphrase-file", "http-port", "socks-port", "listen", "mixed-port":
 		default:
 			if !strings.Contains(" "+local+" ", " "+flag+" ") {
 				return invalid

@@ -21,7 +21,7 @@ import (
 )
 
 func TestPorts(t *testing.T) {
-	for _, p := range []Ports{{10, 1080}, {8080, 8080}, {1080, 65536}} {
+	for _, p := range []Ports{{SOCKS: 10, HTTP: 1080}, {SOCKS: 8080, HTTP: 8080}, {SOCKS: 1080, HTTP: 65536}} {
 		if p.Validate() == nil {
 			t.Fatal(p)
 		}
@@ -31,7 +31,7 @@ func TestPorts(t *testing.T) {
 		t.Fatal(e)
 	}
 	defer l.Close()
-	s := Spec{Ports: Ports{l.Addr().(*net.TCPAddr).Port, 10000}}
+	s := Spec{Ports: Ports{SOCKS: l.Addr().(*net.TCPAddr).Port, HTTP: 10000}}
 	if s.collision() == nil {
 		t.Fatal("missed collision")
 	}
@@ -144,7 +144,7 @@ func transfer(t *testing.T, variant string) {
 	defer func() { stop(); _ = cmd.Wait() }()
 	dir := t.TempDir()
 	os.Chmod(dir, 0700)
-	spec := Spec{Core: path, Dir: dir, ID: "lab", Ports: Ports{free(t), free(t)}, Probe: target.URL + "/ready", roots: pool,
+	spec := Spec{Core: path, Dir: dir, ID: "lab", Ports: Ports{SOCKS: free(t), HTTP: free(t)}, Probe: target.URL + "/ready", roots: pool,
 		Out: out}
 	if e := spec.Check(ctx); e != nil {
 		t.Fatal(e)
@@ -204,7 +204,7 @@ func TestCoreSchema(t *testing.T) {
 		if e != nil {
 			t.Fatal(e)
 		}
-		s := Spec{Core: path, Out: n[0].Out, Ports: Ports{10808, 10809}}
+		s := Spec{Core: path, Out: n[0].Out, Ports: Ports{SOCKS: 10808, HTTP: 10809}}
 		if e = s.Check(t.Context()); e != nil {
 			t.Error(n[0].Out.Type, e)
 		} else {

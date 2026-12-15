@@ -33,21 +33,35 @@ var (
 )
 
 type Ports struct {
-	SOCKS int `json:"socks"`
-	HTTP  int `json:"http"`
+	Listen        string `json:"listen,omitempty"`
+	Mixed         bool   `json:"mixed,omitempty"`
+	Authenticated bool   `json:"authenticated,omitempty"`
+	SOCKS         int    `json:"socks"`
+	HTTP          int    `json:"http"`
 }
 
 func (p Ports) Validate() error {
-	if p.SOCKS < 1024 || p.HTTP < 1024 || p.HTTP > 65535 || p.SOCKS > 65535 || p.SOCKS == p.HTTP {
-		return domain.Fail(domain.Invalid, "Choose distinct loopback ports between 1024 and 65535.")
+	if p.SOCKS < 1024 || p.HTTP < 1024 || p.HTTP > 65535 || p.SOCKS > 65535 || (p.SOCKS == p.HTTP) != p.Mixed || p.Listen != "" && p.Listen != "127.0.0.1" && p.Listen != "::1" {
+		return domain.Fail(domain.Invalid, "Choose loopback 127.0.0.1 or ::1 and ports from 1024 to 65535. Separate listeners require distinct ports.")
 	}
 	return nil
 }
+func (p Ports) Host() string {
+	if p.Listen == "" {
+		return "127.0.0.1"
+	}
+	return p.Listen
+}
 func (p Ports) URLs() (string, string) {
-	return fmt.Sprintf("socks5h://127.0.0.1:%d", p.SOCKS), fmt.Sprintf("http://127.0.0.1:%d", p.HTTP)
+	host := p.Host()
+	if host == "::1" {
+		host = "[::1]"
+	}
+	return fmt.Sprintf("socks5h://%s:%d", host, p.SOCKS), fmt.Sprintf("http://%s:%d", host, p.HTTP)
 }
 
 type Spec struct {
+	Auth                 *profiles.LocalAuth
 	Dir, Core, ID, Probe string
 	Out                  profiles.Outbound
 	Ports                Ports
@@ -85,7 +99,10 @@ func (s Spec) config() ([]byte, error) {
 	if err := s.Out.Validate(); err != nil {
 		return nil, err
 	}
-	return json.Marshal(profiles.Request{SOCKS: uint16(s.Ports.SOCKS), HTTP: uint16(s.Ports.HTTP), Out: s.Out})
+	if s.Ports.Authenticated != (s.Auth != nil) || !s.Auth.Valid() {
+		return nil, domain.Fail(domain.Invalid, "Invalid local proxy credentials.")
+	}
+	return json.Marshal(profiles.Request{Auth: s.Auth, Mixed: s.Ports.Mixed, Listen: s.Ports.Listen, SOCKS: uint16(s.Ports.SOCKS), HTTP: uint16(s.Ports.HTTP), Out: s.Out})
 }
 func (s Spec) Check(ctx context.Context) error {
 	cfg, err := s.config()
@@ -120,6 +137,9 @@ func (s Spec) measure(ctx context.Context, timings *Measurement) error {
 	socks, httpURL := s.Ports.URLs()
 	for _, proxy := range []string{socks, httpURL} {
 		u, _ := url.Parse(proxy)
+		if s.Auth != nil {
+			u.User = url.UserPassword(s.Auth.Username, s.Auth.Password)
+		}
 		tr := &http.Transport{Proxy: http.ProxyURL(u), DisableKeepAlives: true, DisableCompression: true, MaxResponseHeaderBytes: 32768, TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: s.roots}}
 		req, e := http.NewRequestWithContext(ctx, "HEAD", s.Probe, nil)
 		if e != nil {
@@ -153,7 +173,7 @@ func (s Spec) measure(ctx context.Context, timings *Measurement) error {
 }
 func (s Spec) collision() error {
 	for _, port := range []int{s.Ports.SOCKS, s.Ports.HTTP} {
-		l, e := net.ListenTCP("tcp4", &net.TCPAddr{IP: net.IPv4(127, 0, 0, 1), Port: port})
+		l, e := net.ListenTCP("tcp", &net.TCPAddr{IP: net.ParseIP(s.Ports.Host()), Port: port})
 		if e != nil {
 			return domain.Fail(domain.Connection, "Loopback port unavailable. Choose different ports.")
 		}

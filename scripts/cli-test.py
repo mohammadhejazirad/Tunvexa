@@ -201,6 +201,35 @@ sys.stdout.buffer.write(conn.getresponse().read())
         assert call("status")["state"] == "Disconnected"
         print("PASS CLI import, dry run, remote hostname, foreground, exec, 32768-byte payload and disconnect")
 
+        auth = directory / "auth"
+        secret = secrets.token_urlsafe(27)
+        auth.write_text("testuser\n" + secret + "\n")
+        auth.chmod(0o600)
+        for host in ("127.0.0.1", "::1"):
+            process = subprocess.Popen([*args, "--json", "run", "--profile", identifier,
+                                        "--probe", url, "--listen", host, "--mixed-port", str(socks),
+                                        "--auth-file", auth], env=env, stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE)
+            for _ in range(60):
+                if process.poll() is not None:
+                    raise RuntimeError("Mixed listener failed")
+                st = call("status")
+                if st["state"] == "Connected":
+                    assert st["ports"]["mixed"] and st["ports"]["authenticated"]
+                    break
+                time.sleep(.1)
+            else:
+                raise TimeoutError("Mixed listener verification")
+            with socket.create_connection((host, socks), timeout=3) as c:
+                c.sendall(b"\x05\x01\x00")
+                assert c.recv(2) == b"\x05\xff"
+            with socket.create_connection((host, socks), timeout=3) as c:
+                c.sendall(b"CONNECT origin.invalid:443 HTTP/1.1\r\nHost: origin.invalid\r\n\r\n")
+                assert b" 407 " in c.recv(128)
+            call("disconnect")
+            out, err = process.communicate(timeout=6)
+            assert process.returncode == 0 and not err and secret.encode() not in out
+        print("PASS authenticated mixed IPv4 and IPv6 loopback, anonymous SOCKS and HTTP refused")
         daemon_args = [binary, "--data-dir", directory / "storage", "daemon", "run"]
         process = subprocess.Popen(daemon_args, env=env, stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, start_new_session=True)

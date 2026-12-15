@@ -80,3 +80,7 @@ tunvexa disconnect
 The client unlocks the vault and submits one outbound via a private socket. A successful start request returns Validating. Wait for Connected before using the proxy. The supervisor uses its own pinned worker. Explicit reconnect restarts the same profile. Automatic retry is opt-in and limited to five retries with delays of 1, 2, 4, 8 and 16 seconds following connection failures or timeouts. A run lasting two minutes resets the retry budget. Disconnect cancels retries. A service restart requires a fresh unlock and connection request.
 
 Run the dashboard with `--daemon` to submit connections to this service. Quitting the dashboard leaves managed connections running. Press c on an unlocked dashboard to disconnect a connected managed session. A foreground run and a daemon cannot own the same workspace simultaneously.
+
+## Loopback listeners
+
+Use `--listen ::1` for IPv6 loopback or keep IPv4 loopback. `--mixed-port 10808` serves SOCKS5 and HTTP on the same socket and excludes the separate port options. For local authentication use `--auth-file` with an owned 0600 file containing a username on line one and a password of 12 to 255 bytes on line two. Use LF separators. The password stays out of argv and status. Configure each application separately. Child execution, active doctor probes and proxy-based subscription downloads refuse authenticated sessions because they have no local credentials. The connection's own probes authenticate on both paths.

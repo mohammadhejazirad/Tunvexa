@@ -149,7 +149,7 @@ func TestTLSLab(t *testing.T) {
 			if e != nil {
 				t.Fatal(e)
 			}
-			spec := Spec{Core: path, Ports: Ports{free(t), free(t)}, Probe: origin.URL, roots: roots, Out: entries[0].Out}
+			spec := Spec{Core: path, Ports: Ports{SOCKS: free(t), HTTP: free(t)}, Probe: origin.URL, roots: roots, Out: entries[0].Out}
 			request, e := spec.config()
 			if e != nil {
 				t.Fatal(e)

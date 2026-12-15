@@ -38,8 +38,8 @@ func execute(ctx context.Context, dir string, args []string) (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	if state.Phase != "Connected" || state.Ports.Validate() != nil {
-		return 0, domain.Fail(domain.Connection, "Start a verified proxy session in this workspace first.")
+	if state.Ports.Authenticated || state.Phase != "Connected" || state.Ports.Validate() != nil {
+		return 0, domain.Fail(domain.Connection, "This operation requires a verified session without local proxy authentication.")
 	}
 	cmd := exec.CommandContext(ctx, args[0], args[1:]...)
 	cmd.Stdout, cmd.Stderr, cmd.Stdin = os.Stdout, os.Stderr, os.Stdin

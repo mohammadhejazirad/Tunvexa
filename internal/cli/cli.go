@@ -63,6 +63,9 @@ tunvexa [options] [command]
   --core PATH                  Absolute path to the locked tunvexa-core executable
   --socks-port N --http-port N Default loopback ports 10808 and 10809
   --daemon                     Use an existing user daemon for connections
+  --mixed-port N               Serve both protocols on one loopback port
+  --listen 127.0.0.1|::1       Loopback address
+  --auth-file PATH             Private file containing username and password on two lines
   --theme midnight|light|native
   --json --non-interactive --ascii --no-color --help
 
@@ -111,7 +114,7 @@ func (o *options) parse(args []string) error {
 		switch name {
 		case "daemon", "auto-reconnect", "check-network", "favorites", "via-proxy", "allow-private", "encrypted", "json", "non-interactive", "no-color", "ascii", "help", "portable", "direct", "stdin", "dry-run", "yes", "watch":
 			o.flags[name] = "1"
-		case "theme", "group", "format", "tag", "search", "sort", "interval", "timeout", "name", "data-dir", "passphrase-file", "core", "probe", "profile", "shell", "file", "mode", "socks-port", "http-port":
+		case "listen", "mixed-port", "auth-file", "theme", "group", "format", "tag", "search", "sort", "interval", "timeout", "name", "data-dir", "passphrase-file", "core", "probe", "profile", "shell", "file", "mode", "socks-port", "http-port":
 			if len(args) == 0 || args[0] == "" || strings.HasPrefix(args[0], "--") {
 				return invalid
 			}
@@ -177,6 +180,28 @@ func (o *options) parse(args []string) error {
 	if o.has("socks-port") {
 		o.Ports.SOCKS, _ = strconv.Atoi(o.flags["socks-port"])
 	}
+	o.Ports.Listen = o.flags["listen"]
+	if o.has("mixed-port") {
+		if o.has("http-port") || o.has("socks-port") {
+			return invalid
+		}
+		o.Ports.Mixed = true
+		o.Ports.HTTP, _ = strconv.Atoi(o.flags["mixed-port"])
+		o.Ports.SOCKS = o.Ports.HTTP
+	}
+	if o.has("auth-file") && !o.has("help") {
+		b, e := storage.ReadPrivate(o.flags["auth-file"], 512)
+		if e != nil {
+			return e
+		}
+		defer clear(b)
+		user, pass, ok := strings.Cut(strings.TrimSuffix(string(b), "\n"), "\n")
+		o.Auth = &profiles.LocalAuth{Username: user, Password: pass}
+		if !ok || !o.Auth.Valid() {
+			return domain.Fail(domain.Invalid, "Use a username and a password of 12 to 255 bytes on separate lines.")
+		}
+		o.Ports.Authenticated = true
+	}
 	return o.Ports.Validate()
 }
 
@@ -203,6 +228,9 @@ func (o *options) output(value any, err error) int {
 		if st.Phase == "Connected" {
 			fmt.Println("Proxy connected — apps must use proxy")
 			fmt.Println(st.Ports.URLs())
+			if st.Ports.Authenticated {
+				fmt.Println("Local proxy authentication required.")
+			}
 		} else {
 			fmt.Println(st.Phase)
 		}

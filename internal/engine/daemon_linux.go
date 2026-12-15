@@ -22,6 +22,7 @@ type startRequest struct {
 	Probe string
 	Out   profiles.Outbound
 	Retry bool
+	Auth  *profiles.LocalAuth
 }
 
 const maxStart = 65536
@@ -33,7 +34,7 @@ func StartManaged(s Spec, retry bool) (State, error) {
 	if err := s.Ports.Validate(); err != nil {
 		return State{}, err
 	}
-	b, e := json.Marshal(startRequest{s.ID, s.Ports, s.Probe, s.Out, retry})
+	b, e := json.Marshal(startRequest{s.ID, s.Ports, s.Probe, s.Out, retry, s.Auth})
 	if e != nil || len(b) > maxStart {
 		return State{}, controlError
 	}
@@ -57,7 +58,7 @@ func Reconnect(dir string) (State, error) {
 
 func decodeStart(b []byte) (startRequest, bool) {
 	var r startRequest
-	if len(b) > maxStart || json.Unmarshal(b, &r) != nil || !validID(r.ID) || r.Ports.Validate() != nil || validateProbe(r.Probe) != nil || r.Out.Validate() != nil {
+	if len(b) > maxStart || json.Unmarshal(b, &r) != nil || !validID(r.ID) || r.Ports.Validate() != nil || validateProbe(r.Probe) != nil || r.Out.Validate() != nil || r.Ports.Authenticated != (r.Auth != nil) || !r.Auth.Valid() {
 		return startRequest{}, false
 	}
 	canonical, e := json.Marshal(r)
@@ -133,7 +134,7 @@ func Daemon(ctx context.Context, dir, core string) error {
 			done = make(chan struct{})
 			st = State{Daemon: true, ID: r.ID, Ports: r.Ports, Phase: "Validating"}
 			current.Store(st)
-			spec := Spec{Dir: dir, Core: core, ID: r.ID, Out: r.Out, Ports: r.Ports, Probe: r.Probe}
+			spec := Spec{Auth: r.Auth, Dir: dir, Core: core, ID: r.ID, Out: r.Out, Ports: r.Ports, Probe: r.Probe}
 			go func(done chan struct{}, again chan struct{}) {
 				defer close(done)
 				defer traffic.Store(nil)

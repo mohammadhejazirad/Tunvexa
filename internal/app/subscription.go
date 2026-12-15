@@ -102,9 +102,10 @@ func (s Store) download(ctx context.Context, src source, dry, viaProxy bool) (Di
 		if err != nil {
 			return Diff{}, err
 		}
-		if st.Phase != "Connected" || st.Ports.Validate() != nil || st.Verified.IsZero() || time.Since(st.Verified) > time.Minute {
-			return Diff{}, domain.Fail(domain.Policy, "No verified local proxy. Start a session in this workspace.")
+		if st.Ports.Authenticated || st.Phase != "Connected" || st.Ports.Validate() != nil || st.Verified.IsZero() || time.Since(st.Verified) > time.Minute {
+			return Diff{}, domain.Fail(domain.Policy, "This operation requires a verified session without local proxy authentication.")
 		}
+		p.Host = st.Ports.Host()
 		p.SOCKS = st.Ports.SOCKS
 	}
 	return s.refresh(ctx, src, dry, p.Fetch)

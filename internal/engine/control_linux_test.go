@@ -20,7 +20,7 @@ func TestStrictLocalControl(t *testing.T) {
 	var state atomic.Value
 	var counters atomic.Pointer[Traffic]
 	var cancels atomic.Int32
-	state.Store(State{ID: "test", Phase: "Validating", Ports: Ports{10808, 10809}})
+	state.Store(State{ID: "test", Phase: "Validating", Ports: Ports{SOCKS: 10808, HTTP: 10809}})
 	stop, err := serve(dir, &state, &counters, func() { cancels.Add(1) })
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +55,7 @@ func TestStrictLocalControl(t *testing.T) {
 }
 
 func FuzzControl(f *testing.F) {
-	state, _ := json.Marshal(State{ID: "test", Phase: "Validating", Ports: Ports{10808, 10809}})
+	state, _ := json.Marshal(State{ID: "test", Phase: "Validating", Ports: Ports{SOCKS: 10808, HTTP: 10809}})
 	f.Add(state)
 	f.Add([]byte{1, 1})
 	f.Add([]byte{1, 2})
@@ -73,7 +73,7 @@ func FuzzControl(f *testing.F) {
 }
 
 func TestStartFrames(t *testing.T) {
-	r := startRequest{ID: "abc", Ports: Ports{10808, 10809}, Probe: "https://origin.invalid"}
+	r := startRequest{ID: "abc", Ports: Ports{SOCKS: 10808, HTTP: 10809}, Probe: "https://origin.invalid"}
 	r.Out.Type, r.Out.Server, r.Out.Port = "http", "127.0.0.1", 8080
 	b, _ := json.Marshal(r)
 	if _, ok := decodeStart(b); !ok {

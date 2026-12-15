@@ -158,7 +158,11 @@ func (m *model) content(w, h int) []string {
 			ports = m.state.Ports
 			label = "LOCAL ENDPOINTS"
 		}
-		endpoints := []string{fmt.Sprintf("SOCKS5    127.0.0.1:%d", ports.SOCKS), fmt.Sprintf("HTTP      127.0.0.1:%d", ports.HTTP)}
+		socks, http := ports.URLs()
+		endpoints := []string{"SOCKS5    " + strings.TrimPrefix(socks, "socks5h://"), "HTTP      " + strings.TrimPrefix(http, "http://")}
+		if ports.Authenticated {
+			label += " / AUTH"
+		}
 		scope := []string{"No route or DNS changes.", "Apps must use the proxy."}
 		if w >= 68 && h >= 19 {
 			top := m.panel("SESSION", rows, w, 7)

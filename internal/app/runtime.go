@@ -7,9 +7,11 @@ import (
 
 	"tunvexa/internal/domain"
 	"tunvexa/internal/engine"
+	"tunvexa/internal/profiles"
 )
 
 type Runtime struct {
+	Auth        *profiles.LocalAuth
 	Managed     bool
 	Store       Store
 	Core, Probe string
@@ -42,7 +44,7 @@ func (a Runtime) Run(ctx context.Context, id string, dry bool, emit func(engine.
 	if err != nil {
 		return err
 	}
-	spec := engine.Spec{Core: a.Core, Dir: a.Store.Dir, Out: out, Ports: a.Ports, ID: id, Probe: a.Probe}
+	spec := engine.Spec{Auth: a.Auth, Core: a.Core, Dir: a.Store.Dir, Out: out, Ports: a.Ports, ID: id, Probe: a.Probe}
 	if dry {
 		return spec.Check(ctx)
 	}
@@ -58,5 +60,5 @@ func (a Runtime) StartManaged(id string, retry bool) (engine.State, error) {
 	if err != nil {
 		return engine.State{}, err
 	}
-	return engine.StartManaged(engine.Spec{Dir: a.Store.Dir, Out: out, Ports: a.Ports, ID: id, Probe: a.Probe}, retry)
+	return engine.StartManaged(engine.Spec{Auth: a.Auth, Dir: a.Store.Dir, Out: out, Ports: a.Ports, ID: id, Probe: a.Probe}, retry)
 }
