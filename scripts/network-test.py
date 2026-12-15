@@ -826,6 +826,83 @@ def run(out, root, children):
         journal.write_bytes(previous)
         assert snapshot() == before
         print("PASS stale rollback, stale firewall, rule, occupied archive and invalid journals refused", flush=True)
+
+    def utilization(pid):
+        folder = Path("/proc") / str(pid)
+        fields = (folder / "stat").read_text().rsplit(")", 1)[1].split()
+        ticks = sum(map(int, fields[11:15]))
+        size = next(line for line in (folder / "status").read_text().splitlines() if line.startswith("VmRSS:"))
+        return ticks, int(size.split()[1]) * 1024
+
+    def supervised(trial, mode, fd, msg, confirm, lease):
+        parent, child = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        cert = root / ("absent" if mode == "bad-trust" else "cert")
+        env = dict(TVX_OUTSIDE=os.environ["TVX_OUTSIDE"], TVX_TUN_TRIAL=mode,
+                   TVX_TUN_CTL=str(child.fileno()), TVX_TUN_FD=str(fd),
+                   SSL_CERT_FILE=str(cert), TUNVEXA_TEST_CORE=str(out / "tunvexa-core"))
+        with parent, child:
+            parent.settimeout(20)
+            process = start("/usr/bin/setpriv", "--ambient-caps=-all", "--inh-caps=-all", "--no-new-privs",
+                            out / "engine.test", "-test.run=^TestGuardedTunnelRestart$", stdin=sp.PIPE,
+                            pass_fds=(child.fileno(), fd), env=env)
+            child.close()
+            process.stdin.write(json.dumps(dict(MTU=1400, Out=outbounds[trial])).encode())
+            process.stdin.close()
+            pids, phases, timestamps = [], [], []
+            readings = {}
+            while True:
+                data = parent.recv(2048)
+                if not data:
+                    break
+                event = json.loads(data)
+                phase = event["Phase"]
+                phases.append(phase)
+                ack = b"V"
+                if phase == "Confirm":
+                    heartbeat(session)
+                    stop(ssh())
+                    if mode == "refuse" or (mode == "denied-renewal" and pids):
+                        ack = b"N"
+                    else:
+                        msg = confirm(msg)
+                if phase == "Connected":
+                    assert phases[-2] == "Confirm"
+                    assert event["Generation"] == (1 if mode == "renew" else len(pids) + 1)
+                    pid = event["WorkerPID"]
+                    status = Path(f"/proc/{pid}/status").read_text()
+                    assert f"PPid:\t{process.pid}\n" in status and "CapEff:\t0000000000000000" in status
+                    assert event["Verified"] not in timestamps
+                    if mode == "renew":
+                        if not readings:
+                            started = time.monotonic()
+                            readings = {role: (target, utilization(target)[0]) for role, target in
+                                        (("test-supervisor", process.pid), ("helper", lease.pid), ("worker", pid))}
+                        else:
+                            assert pid == pids[0] and event["Upload"] > 0 and event["Download"] > 0
+                            elapsed = time.monotonic() - started
+                            assert 10 <= elapsed < 20
+                            for role, (target, ticks) in readings.items():
+                                end, rss = utilization(target)
+                                cpu = 100 * (end - ticks) / (os.sysconf("SC_CLK_TCK") * elapsed)
+                                print(f"TUN {trial} {role} elapsed={elapsed:.2f} rss={rss} cpu={cpu:.3f}%", flush=True)
+                    else:
+                        assert pid not in pids
+                    pids.append(pid)
+                    timestamps.append(event["Verified"])
+                    verify(root)
+                    if mode != "renew" and (len(pids) == 1 or mode == "budget"):
+                        os.kill(pid, signal.SIGKILL)
+                parent.sendall(ack)
+            assert process.wait(timeout=6) == 0, (mode, phases)
+            expected = {"renew": (2, 0, 2), "restart": (2, 1, 2), "manual": (1, 0, 1), "refuse": (0, 0, 1),
+                        "bad-trust": (0, 0, 0), "budget": (4, 3, 4), "denied-renewal": (1, 1, 2)}
+            assert (len(pids), phases.count("Reconnecting"), phases.count("Confirm")) == expected[mode]
+            assert phases[-1] == "Disconnecting"
+            assert ("Failed" in phases) == (mode not in ("renew", "restart"))
+            assert all(not Path(f"/proc/{pid}").exists() for pid in pids)
+            print("PASS supervised", trial, mode, "verified workers", len(set(pids)), flush=True)
+            return msg
+
     trials = [*outbounds, "timeout", "eof", "gateway", "dns", "link-down", "address", "foreign-rule",
               "ssh-loss", "replay", "terminate", "recover-kill", "conflict"]
     if os.environ.get("TVX_VM_SLEEP") == "1":
@@ -881,6 +958,9 @@ def run(out, root, children):
                     if trial != "split":
                         other = ip("-j", "route", "get", PEER, "ipproto", proto, "dport", "13333")
                         assert json.loads(other)[0]["dev"] == "tvx0"
+                if trial in ("full", "split") and not boot_case:
+                    for mode in ("bad-trust", "refuse", "manual", "restart", "denied-renewal", "budget", "renew"):
+                        msg = supervised(trial, mode, fd, msg, confirm, lease)
                 # The worker inherits the opened TUN as descriptor 4.
                 for attempt in range(2):
                     core = start("setpriv", "--ambient-caps=-all", "--inh-caps=-all", "--no-new-privs",

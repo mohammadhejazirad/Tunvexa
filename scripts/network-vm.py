@@ -48,7 +48,7 @@ def populate(root, out):
                 libs(item)
     shutil.copyfile("/usr/bin/busybox", root / "bin/busybox")
     (root / "bin/sh").symlink_to("busybox")
-    for name in ("tunvexa", "tunvexa-core", "tunvexa-helper", "lab-server", "network.test"):
+    for name in ("tunvexa", "tunvexa-core", "tunvexa-helper", "lab-server", "network.test", "engine.test"):
         shutil.copyfile(out / name, root / "lab" / name)
     for name in ("cli-test.py", "network-test.py", "terminal_metrics.py", "guest-service.py"):
         shutil.copyfile(Path("scripts") / name, root / "lab" / name)

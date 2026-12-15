@@ -81,6 +81,14 @@ helper-inventory: helper
 network: build helper
 	sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"
 	go test -c -o "$(OUT)/network.test" ./internal/network
+	CGO_ENABLED=0 go test -c -o "$(OUT)/engine.test" ./internal/engine
+	python3 scripts/network-test.py "$(OUT)"
+
+.PHONY: network-race
+network-race: build helper
+	sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"
+	go test -c -o "$(OUT)/network.test" ./internal/network
+	go test -race -c -cover -coverpkg=./internal/tunnel -o "$(OUT)/engine.test" ./internal/engine
 	python3 scripts/network-test.py "$(OUT)"
 
 .PHONY: network-wg
@@ -154,6 +162,7 @@ network-vm: build helper
 	test -n "$(LAB_KERNEL)"
 	sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"
 	CGO_ENABLED=0 go test -c -o "$(OUT)/network.test" ./internal/network
+	CGO_ENABLED=0 go test -c -o "$(OUT)/engine.test" ./internal/engine
 	python3 scripts/network-vm.py "$(OUT)" "$(LAB_KERNEL)"
 
 .PHONY: pacman-test alpine-test
