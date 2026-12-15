@@ -21,3 +21,5 @@ func Status(string, bool) (State, error)           { return State{}, unavailable
 func Daemon(context.Context, string, string) error { return unavailable }
 func StartManaged(Spec, bool) (State, error)       { return State{}, unavailable }
 func Reconnect(string) (State, error)              { return State{}, unavailable }
+
+func VerifyWireGuard(context.Context, string) error { return unavailable }

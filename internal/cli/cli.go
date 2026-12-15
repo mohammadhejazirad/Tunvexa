@@ -29,7 +29,8 @@ import (
 const usage = `Tunvexa   Connect. Route. Protect.   Internal development build
 
 tunvexa [options] [command]
-  version | doctor [--check-network --probe HTTPS_URL] | engines verify
+  version | doctor [--check-network --probe HTTPS_URL]
+  engines list | engines verify [--engine wireguard --file PATH]
   profiles import (--stdin | --file PATH) [--dry-run] [--format F] [--group NAME]
   profiles add (--stdin | --file PATH) [--format F] [--group NAME]
   profiles edit ID (--stdin | --file PATH) [--format F] --yes
@@ -60,6 +61,7 @@ tunvexa [options] [command]
   exec -- COMMAND [ARG...]
 
   --format F                   auto, uri, base64, clash, sing-box or xray
+                               wireguard for local profiles only
   --portable --data-dir DIR    Private workspace, required for portable mode
   --passphrase-file PATH       Private file for automation, 12-4096 bytes
   --core PATH                  Absolute path to the locked tunvexa-core executable
@@ -116,7 +118,7 @@ func (o *options) parse(args []string) error {
 		switch name {
 		case "daemon", "auto-reconnect", "check-network", "favorites", "via-proxy", "allow-private", "encrypted", "json", "non-interactive", "no-color", "ascii", "help", "portable", "direct", "stdin", "dry-run", "yes", "watch":
 			o.flags[name] = "1"
-		case "listen", "mixed-port", "auth-file", "theme", "group", "format", "tag", "search", "sort", "interval", "timeout", "name", "data-dir", "passphrase-file", "core", "probe", "profile", "shell", "file", "mode", "socks-port", "http-port":
+		case "engine", "listen", "mixed-port", "auth-file", "theme", "group", "format", "tag", "search", "sort", "interval", "timeout", "name", "data-dir", "passphrase-file", "core", "probe", "profile", "shell", "file", "mode", "socks-port", "http-port":
 			if len(args) == 0 || args[0] == "" || strings.HasPrefix(args[0], "--") {
 				return invalid
 			}
@@ -340,7 +342,15 @@ func Main(ctx context.Context, args []string) int {
 		return o.output(report, nil)
 	case "routing show":
 		return o.output(network.Preview())
+	case "engines list":
+		return o.output(engine.Inventory(ctx, o.Core), nil)
 	case "engines verify":
+		if o.flags["engine"] == "wireguard" && o.has("file") {
+			return o.output("Verified wireguard-tools "+engine.WGVersion, engine.VerifyWireGuard(ctx, o.flags["file"]))
+		}
+		if o.has("file") || o.has("engine") && o.flags["engine"] != "sing-box" {
+			return o.output(nil, invalid)
+		}
 		return o.output("Verified sing-box "+engine.Version, engine.Verify(o.Core))
 	case "proxy env":
 		return o.output(shellEnv(o.flags["shell"], o.Ports))
@@ -389,14 +399,17 @@ func Main(ctx context.Context, args []string) int {
 				return o.output(nil, e)
 			}
 			out, e := o.Store.Resolve(id)
-			if e != nil {
+			wg := e == app.ErrWireGuard
+			if e != nil && !wg {
 				return o.output(nil, e)
 			}
 			p, e := network.Preview()
 			if e != nil {
 				return o.output(nil, e)
 			}
-			if _, e := (profiles.Request{MTU: 1400, Out: out}).Configuration(); e != nil {
+			if wg {
+				p.Blockers = append(p.Blockers, "WireGuard requires the native network adapter.")
+			} else if _, e := (profiles.Request{MTU: 1400, Out: out}).Configuration(); e != nil {
 				p.Blockers = append(p.Blockers, "The tunnel adapter requires an IP endpoint and UDP capability.")
 			}
 			return o.output(p, nil)
@@ -520,7 +533,7 @@ func (o *options) manage(ctx context.Context) (any, error) {
 			if act == "edit" {
 				return "Saved profile updated. Existing sessions keep their original settings.", o.Store.Replace(id, b, o.flags["format"])
 			}
-			if act == "add" {
+			if act == "add" && o.flags["format"] != "wireguard" {
 				nodes, e := profiles.ParseAs(b, o.flags["format"])
 				if e != nil {
 					return nil, e

@@ -13,3 +13,7 @@ Original controller, worker adapter, tests, scripts, documentation and GSX templ
 The locked toolchain is Go 1.27.5. The workspace includes the controller and worker modules. go.sum, tools/core/go.sum and go.work.sum authenticate module contents through Go's checksum system. The Linux worker hash is pinned independently in the controller. A change to the toolchain, shared code, selected modules, tags or compiler options can change the digest. Investigate discrepancies, reproduce the build in a clean environment and repeat the lab and security checks before reviewing a pin update.
 
 The [GPL text](licenses/GPL-3.0.txt) came from the host's common-licenses GPL-3 file. Other upstream license texts are generated from the module cache without source edits.
+
+## Kernel WireGuard lab
+
+The optional tool used on Ubuntu resolute amd64 came from the [Ubuntu archive](https://archive.ubuntu.com/ubuntu/pool/main/w/wireguard/wireguard-tools_1.0.20250521-1ubuntu1_amd64.deb). The local apt index supplied package SHA-256 `e948f176ea0324252b7f07327becd1d5df14290ef4fafa392a9d41e96b0459c8`. The extracted wg binary is 97,648 bytes with SHA-256 `8f29ae52cfbd6b394de57a867286cbf19fa4fdae1dbccbf683420511a95efcd4`. Its version output is wireguard-tools v1.0.20250521. Package copyright identifies GPL-2 and file-specific exceptions. No code, kernel module or binary was copied into the project or bundled for distribution.

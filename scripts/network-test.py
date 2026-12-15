@@ -121,6 +121,47 @@ def stop(p):
             p.wait()
 
 
+def wireguard(out, ns, root):
+    wg = Path(os.environ["TVX_WG"])
+    assert wg.is_absolute() and not wg.is_symlink()
+    assert hashlib.sha256(wg.read_bytes()).hexdigest() == "8f29ae52cfbd6b394de57a867286cbf19fa4fdae1dbccbf683420511a95efcd4"
+    a, b, psk = [check(wg, cmd).strip() for cmd in ["genkey", "genkey", "genpsk"]]
+    pa, pb = [check(wg, "pubkey", input=key + b"\n").strip() for key in [a, b]]
+    peer = b"[Interface]\nListenPort=51820\nPrivateKey=" + b + b"\n[Peer]\nPublicKey=" + pa
+    peer += b"\nPresharedKey=" + psk + b"\nAllowedIPs=10.23.0.1/32,fd22::1/128\n"
+    client = b"[Interface]\nAddress=10.23.0.1/24,fd22::1/64\nPrivateKey=" + a
+    client += b"\nMTU=1400\nDNS=198.18.0.53\n[Peer]\nPublicKey=" + pb + b"\nPresharedKey=" + psk
+    client += b"\nEndpoint=192.0.2.2:51820\nAllowedIPs=198.18.1.10/32,2001:db8:1::10/128,198.18.0.53/32\nPersistentKeepalive=20\n"
+    vault = root / "wg-vault"
+    cred = root / "auth"
+    cred.write_text(secrets.token_hex(24))
+    args = [out / "tunvexa", "--json", "--data-dir", vault, "--passphrase-file", cred]
+    for i in [1, 0]:
+        result = check(*args, "profiles", "import", "--stdin", "--format", "wireguard", input=client)
+        assert json.loads(result)["data"]["added"] == i
+    result = check(*args, "profiles", "list")
+    assert a not in result and psk not in result and json.loads(result)["data"][0]["protocol"] == "wireguard"
+    assert a not in (vault / "profiles.vault").read_bytes()
+    check(*args, "config", "validate")
+    check(*ns, "ip", "link", "add", "labwg", "type", "wireguard")
+    check(*ns, wg, "setconf", "labwg", "/dev/stdin", input=peer, stderr=sp.DEVNULL)
+    check(*ns, "ip", "link", "set", "labwg", "up")
+    for addr in ["10.23.0.2/24", "fd22::2/64"]:
+        check(*ns, "ip", "addr", "add", addr, "dev", "labwg", *(["nodad"] if ":" in addr else []))
+    for _ in range(2):
+        check("ip", "link", "add", "tvxwg0", "type", "wireguard")
+        check("ip", "link", "set", "tvxwg0", "mtu", "1400", "up")
+        for addr in ["10.23.0.1/24", "fd22::1/64"]:
+            check("ip", "addr", "add", addr, "dev", "tvxwg0", *(["nodad"] if ":" in addr else []))
+        for host in (A, AAAA, DNS):
+            check("ip", "route", "add", host, "dev", "tvxwg0")
+        print(check(out / "engine.test", "-test.v", "-test.run=^TestKernelWireGuard$", input=client).decode())
+        verify(root)
+        check("ip", "link", "del", "tvxwg0")
+    check(*ns, "ip", "link", "del", "labwg")
+    print("PASS encrypted import and two native WireGuard sessions with PSK, HTTPS, UDP and DNS", flush=True)
+
+
 def run(out, root, children):
     assert os.geteuid() and os.readlink(NS) != os.environ["TVX_OUTSIDE"]
     assert os.readlink("/proc/self/ns/mnt") != os.environ["TVX_MOUNT"]
@@ -215,6 +256,8 @@ def run(out, root, children):
     probes = [(A, 13000), (DNS, 53), (AAAA, 13000)]
     for dest in probes:
         datagram(*dest)
+    if os.environ.get("TVX_WG"):
+        wireguard(out, ns, root)
     before = snapshot()
     for trial in ["full", "split", "timeout", "eof", "gateway", "recover-kill", "conflict"]:
         ctl, control = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)

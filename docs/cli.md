@@ -84,3 +84,9 @@ Run the dashboard with `--daemon` to submit connections to this service. Quittin
 ## Loopback listeners
 
 Use `--listen ::1` for IPv6 loopback or keep IPv4 loopback. `--mixed-port 10808` serves SOCKS5 and HTTP on the same socket and excludes the separate port options. For local authentication use `--auth-file` with an owned 0600 file containing a username on line one and a password of 12 to 255 bytes on line two. Use LF separators. The password stays out of argv and status. Configure each application separately. Child execution, active doctor probes and proxy-based subscription downloads refuse authenticated sessions because they have no local credentials. The connection's own probes authenticate on both paths.
+
+## Local WireGuard files
+
+`profiles import --format wireguard --file "$config"` accepts a private local file with one interface and up to 64 peers. Use numeric endpoints, unique canonical AllowedIPs, address prefixes, optional preshared keys, MTU, DNS IPs and PersistentKeepalive. Scripts, duplicate fields and unknown directives are rejected. The vault encrypts the settings. Use `profiles edit ID --format wireguard --file "$config" --yes` for replacement. Subscription import cannot select this format. WireGuard entries cannot be used as proxy outbounds. Native connectivity currently requires the isolated test harness.
+
+`engines list` checks the bundled worker and the system wg path against pinned files. The list distinguishes checks from supported operations. To check a separately acquired lab tool use `engines verify --engine wireguard --file "$wg"` with an absolute path.

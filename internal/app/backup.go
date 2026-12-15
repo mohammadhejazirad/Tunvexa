@@ -2,7 +2,9 @@ package app
 
 import (
 	"encoding/json"
+	"reflect"
 	"tunvexa/internal/domain"
+	"tunvexa/internal/profiles"
 	"tunvexa/internal/storage"
 )
 
@@ -46,7 +48,17 @@ func validate(state *snapshot) error {
 	}
 	for _, r := range state.Records {
 		p := r.Meta
-		if !validLabels(p.Groups) || !validLabels(p.Tags) || p.ID == "" || ids[p.ID] || !sources[p.Source] || !domain.Text(p.ID+p.Label+p.Transport+p.Protocol+r.Override) || p.Protocol != protocolName(r.Out) || p.Transport != r.Out.Network() || p.TLS != (r.Out.TLS != nil) {
+		if !validLabels(p.Groups) || !validLabels(p.Tags) || p.ID == "" || ids[p.ID] || !sources[p.Source] || !domain.Text(p.ID+p.Label+p.Transport+p.Protocol+r.Override) {
+			return malformed
+		}
+		if r.WG != nil {
+			if p.Source != "" || p.Protocol != "wireguard" || p.Transport != "udp" || p.TLS || !reflect.DeepEqual(r.Out, profiles.Outbound{}) || r.WG.Validate() != nil {
+				return malformed
+			}
+			ids[p.ID] = true
+			continue
+		}
+		if p.Protocol != protocolName(r.Out) || p.Transport != r.Out.Network() || p.TLS != (r.Out.TLS != nil) {
 			return malformed
 		}
 		if err := r.Out.Validate(); err != nil {

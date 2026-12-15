@@ -12,6 +12,7 @@ import (
 	"tunvexa/internal/domain"
 	"tunvexa/internal/profiles"
 	"tunvexa/internal/storage"
+	"tunvexa/internal/wireguard"
 )
 
 type Store struct {
@@ -19,6 +20,7 @@ type Store struct {
 	Pass []byte
 }
 type record struct {
+	WG       *wireguard.Config `json:",omitempty"`
 	Meta     domain.Profile
 	Out      profiles.Outbound
 	Override string
@@ -86,6 +88,9 @@ func (s Store) Resolve(id string) (out profiles.Outbound, err error) {
 				if err := state.usable(r.Meta); err != nil {
 					return err
 				}
+				if r.WG != nil {
+					return ErrWireGuard
+				}
 				out = r.Out
 				return out.Validate()
 			}
@@ -148,6 +153,9 @@ func (s Store) Import(data []byte, dry bool) (d Diff, err error) {
 func (s Store) ImportAs(data []byte, dry bool, format, group string) (d Diff, err error) {
 	if group != "" && !domain.Name(group) {
 		return d, domain.Fail(domain.Invalid, "Invalid group name.")
+	}
+	if format == "wireguard" {
+		return s.importWG(data, dry, group)
 	}
 	nodes, e := profiles.ParseAs(data, format)
 	if e != nil {

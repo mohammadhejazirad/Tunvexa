@@ -70,3 +70,11 @@ network: build
 	sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"
 	go test -c -o "$(OUT)/network.test" ./internal/network
 	python3 scripts/network-test.py "$(OUT)"
+
+.PHONY: network-wg
+network-wg: build
+	test -n "$(WG)"
+	sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"
+	go test -c -o "$(OUT)/network.test" ./internal/network
+	go test -c -o "$(OUT)/engine.test" ./internal/engine
+	TVX_WG="$(WG)" python3 scripts/network-test.py "$(OUT)"

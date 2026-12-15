@@ -1,0 +1,22 @@
+package engine
+
+import "context"
+
+const WGVersion = "1.0.20250521"
+
+type Component struct {
+	Engine     string `json:"engine"`
+	Pin        string `json:"pinned_version,omitempty"`
+	Verified   bool   `json:"verified"`
+	Capability string `json:"capability"`
+}
+
+func Inventory(ctx context.Context, core string) []Component {
+	return []Component{
+		{"sing-box", Version, Verify(core) == nil, "Loopback proxy worker"},
+		{"wireguard-tools", WGVersion, VerifyWireGuard(ctx, "/usr/bin/wg") == nil, "Linux network lab only"},
+		{"Xray-core", "", false, "Adapter unavailable"},
+		{"OpenVPN", "", false, "Adapter unavailable"},
+		{"OpenConnect", "", false, "Adapter unavailable"},
+	}
+}
