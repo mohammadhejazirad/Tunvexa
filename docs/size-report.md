@@ -1,15 +1,15 @@
 # Development size and performance, 2026-12-15
 
-All sizes are decimal bytes for a26788b. The local build used Go 1.27.5, CGO disabled, trimpath, buildvcs disabled and stripped binaries. The worker uses with_quic and with_utls. Only the Linux amd64 worker is enabled by the runtime pin. See [build identities and reproduction](release-evidence.md).
+All sizes are decimal bytes for c68d979. The local build used Go 1.27.5, CGO disabled, trimpath, buildvcs disabled and stripped binaries. The worker uses with_quic and with_utls. Only the Linux amd64 worker is enabled by the runtime pin. See [build identities and reproduction](release-evidence.md).
 
 | Target | Controller | Worker | Executables combined | Decimal MB |
 |---|---:|---:|---:|---:|
-| Linux amd64 | 11,227,296 | 24,039,584 | 35,266,880 | 35.267 |
+| Linux amd64 | 11,309,216 | 24,039,584 | 35,348,800 | 35.349 |
 | Linux arm64 | 10,354,848 | 22,151,328 | 32,506,176 | 32.506 |
-| Windows amd64 | 11,372,032 | 23,575,040 | 34,947,072 | 34.947 |
-| Windows arm64 | 10,291,712 | 21,112,320 | 31,404,032 | 31.404 |
-| macOS amd64 | 11,244,672 | 22,950,992 | 34,195,664 | 34.196 |
-| macOS arm64 | 10,369,938 | 21,300,514 | 31,670,452 | 31.670 |
+| Windows amd64 | 11,381,760 | 23,575,040 | 34,956,800 | 34.957 |
+| Windows arm64 | 10,299,904 | 21,112,320 | 31,412,224 | 31.412 |
+| macOS amd64 | 11,252,944 | 22,950,992 | 34,203,936 | 34.204 |
+| macOS arm64 | 10,386,530 | 21,300,514 | 31,687,044 | 31.687 |
 
 Every measured compressed base is below the 30 MB goal. All six executable pairs exceed that goal. The measured packages and current required files each fit within 50 MB. New mandatory components including helpers and drivers require a fresh size gate. [ADR 4](architecture.md) records the separate worker decision after a full upstream command and controller exceeded 50 MB. There is no UPX packing or mandatory runtime download for the Linux amd64 proxy.
 
@@ -19,26 +19,26 @@ The [machine-readable manifest](package-sizes.json) lists the exact filenames, h
 
 | Package | amd64 compressed | amd64 payload | arm64 compressed | arm64 payload |
 |---|---:|---:|---:|---:|
-| Linux .tar.gz | 13,727,787 | 35,485,035 | 12,317,958 | 32,724,331 |
-| Linux .deb | 13,978,596 | 35,485,279 | 12,597,698 | 32,724,575 |
-| Linux .rpm | 14,354,138 | 35,485,279 | 12,916,466 | 32,724,575 |
-| Linux .apk | 14,493,375 | 35,485,733 | 13,027,320 | 32,725,029 |
-| Linux .pkg.tar.zst | 13,835,824 | 35,485,279 | 12,411,059 | 32,724,575 |
-| Linux .AppImage | 13,597,176 | 35,501,668 | 12,188,168 | 32,740,964 |
-| Windows .zip | 13,661,129 | 35,156,177 | 12,002,371 | 31,613,137 |
-| Windows .msi | 14,339,584 | 35,156,177 | 12,636,160 | 31,613,137 |
-| macOS .tar.gz | 13,249,945 | 34,402,151 | 12,179,792 | 31,876,939 |
+| Linux .tar.gz | 13,762,632 | 35,567,347 | 12,331,027 | 32,724,723 |
+| Linux .deb | 14,013,374 | 35,567,591 | 12,612,446 | 32,724,967 |
+| Linux .rpm | 14,385,511 | 35,567,591 | 12,933,705 | 32,724,967 |
+| Linux .apk | 14,525,518 | 35,568,045 | 13,043,672 | 32,725,421 |
+| Linux .pkg.tar.zst | 13,914,193 | 35,567,591 | 12,425,920 | 32,724,967 |
+| Linux .AppImage | 13,613,560 | 35,583,980 | 12,200,456 | 32,741,356 |
+| Windows .zip | 13,663,517 | 35,166,297 | 12,005,553 | 31,621,721 |
+| Windows .msi | 14,331,904 | 35,166,297 | 12,627,968 | 31,621,721 |
+| macOS .tar.gz | 13,250,723 | 34,410,815 | 12,180,545 | 31,893,923 |
 
-The Linux amd64 portable archive plus extracted files totaled 49,212,822 logical bytes. Allocated space for the archive and extracted payload was 49,242,112 bytes using st_blocks during direct extraction. This excludes directory metadata, cache, build tools and unrelated activity. The separate Linux amd64 user installer wrote 35,267,164 logical bytes for both executables, marker and inactive unit. Full system installs on native targets, including signed macOS packages, remain unmeasured.
+The Linux amd64 portable archive plus extracted files totaled 49,329,979 logical bytes. Allocated space for the archive and extracted payload was 49,360,896 bytes using st_blocks during direct extraction. This excludes directory metadata, cache, build tools and unrelated activity. The separate Linux amd64 user installer wrote 35,349,084 logical bytes for both executables, marker and inactive unit. Full system installs on native targets, including signed macOS packages, remain unmeasured.
 
 | Separate Linux amd64 component | Bytes | Scope |
 |---|---:|---|
-| Recovery helper | 3,870,880 | Standalone isolated Linux build, excluded from all user packages |
-| Controller, worker and recovery helper | 39,137,760 | Executables only, excludes native tools and libraries |
+| Recovery helper | 3,883,168 | Standalone isolated Linux build, excluded from all user packages |
+| Controller, worker and recovery helper | 39,231,968 | Executables only, excludes native tools and libraries |
 | Optional Xray archive | 12,213,324 | Includes notices, SBOM, build files and module lock |
 | Extracted Xray archive | 32,547,497 | All regular files |
 | Xray executable | 32,333,984 | Separate custom build |
-| Controller, base worker and Xray | 67,600,864 | Executables only |
+| Controller, base worker and Xray | 67,682,784 | Executables only |
 | wg | 97,648 | External tool, excludes libraries and kernel |
 | OpenVPN | 998,240 | External tool, excludes libraries |
 | OpenConnect | 71,984 | External tool, excludes libraries |
@@ -52,19 +52,19 @@ The [PTY measurement](../scripts/terminal_metrics.py) records time to the first 
 
 | Measurement | Ubuntu amd64 workstation | KVM, 2 vCPUs and 1 GiB |
 |---|---:|---:|
-| First frame | 42.40 ms | 38.99 ms |
-| Page switch p95 | 24.62 ms | 23.91 ms |
-| Idle RSS | 15,769,600 B | 16,908,288 B |
-| Idle CPU, one core | 0.2% | 0.4% |
-| Active foreground controller / worker RSS after 32 KiB | 16,556,032 / 23,359,488 B | 13,373,440 / 21,209,088 B |
-| Managed connect including unlock and status polling | 278.60 ms | 303.53 ms |
-| Managed daemon / worker RSS at 35 s / 30 s | 17,354,752 / 25,972,736 B | 13,967,360 / 23,506,944 B |
-| Managed daemon / worker CPU, one core | 0.029% / 0.114% | 0.000% / 0.033% |
+| First frame | 42.79 ms | 37.71 ms |
+| Page switch p95 | 23.65 ms | 24.08 ms |
+| Idle RSS | 16,044,032 B | 16,924,672 B |
+| Idle CPU, one core | 0.1% | 0.1% |
+| Active foreground controller / worker RSS after 32 KiB | 16,805,888 / 23,248,896 B | 13,529,088 / 21,430,272 B |
+| Managed connect including unlock and status polling | 279.75 ms | 306.78 ms |
+| Managed daemon / worker RSS at 35 s / 30 s | 16,965,632 / 25,579,520 B | 13,918,208 / 23,531,520 B |
+| Managed daemon / worker CPU, one core | 0.029% / 0.114% | 0.067% / 0.067% |
 | Managed daemon / worker file descriptors | 12 / 11 | 11 / 9 |
-| Single HTTP upstream | 136.57 MB/s | 443.07 MB/s |
-| Standalone upstream core plus HTTP upstream | 132.12 MB/s | 383.77 MB/s |
-| Tunvexa plus HTTP upstream | 149.70 MB/s | 387.48 MB/s |
-| Difference from matched standalone path | 13.31% higher | 0.97% higher |
+| Single HTTP upstream | 148.39 MB/s | 451.33 MB/s |
+| Standalone upstream core plus HTTP upstream | 142.65 MB/s | 390.96 MB/s |
+| Tunvexa plus HTTP upstream | 173.63 MB/s | 386.41 MB/s |
+| Difference from matched standalone path | 21.72% higher | 1.16% lower |
 
 Both paths ran with the same worker build. These samples do not establish a consistent speed difference. See the [measurement scope](performance-results.md).
 

@@ -10,7 +10,7 @@ Bubble Tea returns to a dispatcher for navigation. Only after the program exits 
 
 ## ADR 3 — Privilege and recovery boundary
 
-Foreground mode does not modify routes, proxy settings, DNS, firewall or autostart. Keep tunnel execution blocked until the installed service authenticates peer credentials on owner-restricted Unix sockets or Windows pipe DACLs, negotiates protocol versions and authorizes typed operations. Permit no arbitrary commands. Require an exclusive lease, management route discovery, snapshot, durable ownership journal, independent watchdog, policy read-back, data and SSH verification and explicit confirmation. Roll back only owned changes if verification fails or confirmation times out after 60 seconds. Stop on concurrent changes. Test in disposable VMs with out-of-band access before enabling this path.
+Foreground mode does not modify routes, proxy settings, DNS, firewall or autostart. The [Linux daemon](network-recovery.md#daemon-controlled-tunnel) can establish a restricted service lease in the detached systemd guest. Keep tunnel execution blocked until the installed service authenticates peer credentials on owner-restricted Unix sockets or Windows pipe DACLs, negotiates protocol versions and authorizes typed operations. Permit no arbitrary commands. Require an exclusive lease, management route discovery, snapshot, durable ownership journal, independent watchdog, policy read-back, data and SSH verification and explicit confirmation. Roll back only owned changes if verification fails or confirmation times out after 60 seconds. Stop on concurrent changes. Test in disposable VMs with out-of-band access before enabling this path.
 
 ## ADR 4 — Reduce the primary footprint
 

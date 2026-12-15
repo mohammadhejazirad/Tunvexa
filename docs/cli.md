@@ -56,7 +56,7 @@ Profile export defaults to public metadata only. An encrypted single-profile exp
 - `profiles test ID --probe HTTPS_URL` acquires the session lock, starts both ports, measures the two HTTPS HEAD operations together, stops the worker and returns a measurement in milliseconds. Use a URL without credentials, query, fragment or private path tokens. The result includes TLS and server time. Separate timings for the SOCKS5 and HTTP CONNECT paths are in microseconds. The listener TCP sample measures only the local TCP connection. TLS measures the origin handshake. Time to first byte starts when the HTTPS request has been written. The total includes proxy negotiation. These measurements do not isolate the remote proxy's TCP latency.
 - `run --profile ID --mode proxy --probe HTTPS_URL` and `connect ID --mode proxy --probe HTTPS_URL` keep the worker in the foreground. In a separate terminal, use `status`, `status --watch` or `disconnect`. Scope is the same user and data directory. No installed daemon is involved.
 - Separate listener ports must be different and fall between 1024 and 65535. `proxy env --shell bash|zsh|fish|powershell` prints assignments for the supplied ports. Pass matching port overrides if they differ from the defaults.
-- The controller checks the sibling worker or the absolute `--core` path. `engines verify` rejects a different binary. `doctor --json` reports local observations only. Live tunnel requests exit with code 8 before changing the system. The dry run unlocks the selected profile, checks capability and reports the read-only plan and blockers.
+- The controller checks the sibling worker or the absolute `--core` path. `engines verify` rejects a different binary. `doctor --json` reports local observations only. Foreground tunnel requests exit with code 8 before changing the system. A separate daemon operation requires the [restricted service](network-recovery.md#daemon-controlled-tunnel). The dry run unlocks the selected profile, checks capability and reports the read-only plan and blockers.
 
 
 ## Diagnostics
@@ -110,6 +110,21 @@ Use `profiles import --format anyconnect --file "$config"` with a private JSON o
 ## Installation, engine checks and planning
 
 See [user installation](installation.md) for install, repair and uninstall and [engine management](engine-management.md) for the optional Xray import, verification and removal commands. Each mutating installer command requires --user and --yes. Use --dry-run to inspect first. `routing show --json` inspects management and platform conditions. `connect --profile "$id" --mode tunnel --dry-run` also checks the selected profile. Neither command starts an engine or changes host networking.
+
+### Approved tunnel in the detached Linux guest
+
+The packaged user installation alone cannot apply network policy. In the [systemd guest](network-recovery.md#daemon-controlled-tunnel) the separately configured service can offer one approved TCP/TLS profile shape. The CLI checks the live SSH tuple. Use the service dry run to inspect scope, MTU, confirmation time and the plan identifier. A new dry run is required if the policy, network snapshot or SSH socket changes.
+
+```sh
+tunvexa connect "$id" --mode tunnel --daemon --dry-run --json
+tunvexa connect "$id" --mode tunnel --daemon --plan "$plan_id" --yes --auto-reconnect
+tunvexa status --json --watch
+tunvexa disconnect
+```
+
+Use the returned plan_id only after reviewing the policy and ensuring access to the guest console. Keep the original SSH stream active and open an additional login from the same management address during Verifying. The default confirmation time is 60 seconds. Missing confirmation or stalled management traffic triggers rollback. The CLI reports Validating on acceptance. Check for Connected with tunnel_interface set to tvx0. Byte counters include probes. A new sample does not imply a new health check.
+
+Omit --auto-reconnect to stop on worker loss. Manual reconnect, proxy-based egress checks, subscription fetching through a local listener and exec are unavailable for a tunnel session. After disconnect, wait for Disconnected. Failed after a lost guard response can mean restoration is unconfirmed. Inspect the service before requesting [emergency recovery](network-recovery.md#recovery-service). The user daemon does not restore a tunnel at startup.
 
 ## Import, migration, settings and IP
 

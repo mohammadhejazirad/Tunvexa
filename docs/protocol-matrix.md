@@ -1,6 +1,6 @@
 # Protocol and engine evidence
 
-2026-12-15 · Ubuntu 26.04.1 amd64 · Linux 7.0.0-48-generic. Results are limited to controlled local servers. Tunnel PASS means the adapter and packet path worked in an isolated lab. **The installed host tunnel is blocked for every row.** There is no CLI or dashboard command that applies the development tunnel to the host.
+2026-12-15 · Ubuntu 26.04.1 amd64 · Linux 7.0.0-48-generic. Results are limited to controlled local servers. Tunnel PASS means the adapter and packet path worked in an isolated lab. The [installed CLI and daemon test](network-recovery.md#daemon-controlled-tunnel) covers two TLS cases with a separately provisioned system service in KVM. Other tunnel results concern adapter tests. Host deployment remains blocked.
 
 Trojan TLS HTTPUpgrade with the stock sing-box 1.14.9 server is **intermittent**. One of 350 repeat trials failed during reconnect. The [corrected test peer](provenance.md#trojan-lab-peer) passed 500 of 500 complete trials with the same unmodified client. The results below use the corrected peer for this combination. Release remains blocked for the stock pairing.
 
@@ -8,9 +8,9 @@ Trojan TLS HTTPUpgrade with the stock sing-box 1.14.9 server is **intermittent**
 
 | Protocol | Engine | Proxy | Tunnel lab | Scope |
 |---|---|---|---|---|
-| VLESS | sing-box 1.14.9 | PASS | PASS | Proxy TCP, WebSocket, gRPC, HTTPUpgrade, TLS and REALITY with and without Vision. Full TUN over TCP, TLS and REALITY with and without Vision, plus verified TLS with WebSocket, gRPC and HTTPUpgrade. REALITY uses Chrome uTLS and a separate local TLS handshake endpoint. |
+| VLESS | sing-box 1.14.9 | PASS | PASS | Proxy TCP, WebSocket, gRPC, HTTPUpgrade, TLS and REALITY with and without Vision. Managed full TUN over TCP with TLS in KVM. Full TUN over TCP, TLS and REALITY with and without Vision, plus verified TLS with WebSocket, gRPC and HTTPUpgrade. REALITY uses Chrome uTLS and a separate local TLS handshake endpoint. |
 | VLESS XHTTP | Xray-core 26.11.9, custom graph | PASS | NOT RUN | TLS, HTTP/2, packet-up and TCP targets only. |
-| VMess | sing-box 1.14.9 | PASS | PASS | Proxy TCP, WebSocket, gRPC and HTTPUpgrade. Split TUN over TCP. Full TUN with TLS over TCP, WebSocket, gRPC and HTTPUpgrade. |
+| VMess | sing-box 1.14.9 | PASS | PASS | Proxy TCP, WebSocket, gRPC and HTTPUpgrade. Split TUN over TCP, including a managed TLS session under the installed user unit in KVM. Full TUN with TLS over TCP, WebSocket, gRPC and HTTPUpgrade. |
 | Trojan | sing-box 1.14.9 | PASS | PASS | Proxy TLS with plain TCP, WebSocket, gRPC or HTTPUpgrade. Full TUN with TLS over the same four transports. |
 | Shadowsocks | sing-box 1.14.9 | PASS | PASS | AES-256-GCM, full TUN with TCP and UDP peer traffic. |
 | Shadowsocks 2022 | sing-box 1.14.9 | PASS | PASS | BLAKE3 AES-128-GCM, full TUN with TCP and UDP peer traffic. |
