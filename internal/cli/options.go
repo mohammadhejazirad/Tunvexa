@@ -26,13 +26,13 @@ func (o *options) validate() error {
 		"profiles rename": "name", "profiles delete": "yes", "profiles delete-all": "yes file", "profiles copy-address": "", "profiles copy-share": "yes", "profiles test": "probe auth-file",
 		"subs list": "", "subs add": "name stdin direct via-proxy allow-private yes interval timeout group format", "subs show": "", "subs refresh": "direct via-proxy dry-run", "subs watch": "direct via-proxy", "subs remove": "yes keep-profiles", "subs enable": "", "subs disable": "",
 		"import": "stdin file clipboard dry-run format group", "ip": "refresh", "migrate": "file dry-run", "settings show": "", "settings set": "name value",
-		"run": "profile mode probe dry-run auth-file", "routing show": "", "daemon run": "", "reconnect": "", "service status": "", "connect": "profile mode probe dry-run daemon auto-reconnect auth-file", "proxy env": "shell", "status": "watch", "disconnect": "",
+		"run": "profile mode probe dry-run auth-file", "routing show": "", "recover": "yes", "daemon run": "", "reconnect": "", "service status": "", "connect": "profile mode probe dry-run daemon auto-reconnect auth-file", "proxy env": "shell", "status": "watch", "disconnect": "",
 	}
 	if command == "connect" && (o.has("profile") == (len(o.words) == 2) || o.has("auto-reconnect") && !o.has("daemon") || o.has("daemon") && (o.has("dry-run") || o.has("core") || o.flags["mode"] == "tunnel")) {
 		return invalid
 	}
-	if strings.HasPrefix(command, "service ") && command != "service status" {
-		if !o.has("user") {
+	if command == "recover" || strings.HasPrefix(command, "service ") && command != "service status" {
+		if command == "recover" && o.has("user") || command != "recover" && !o.has("user") {
 			return invalid
 		}
 		for flag := range o.flags {

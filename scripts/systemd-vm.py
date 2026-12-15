@@ -9,6 +9,8 @@ import subprocess as sp
 import sys
 import tempfile
 
+from guest_modules import populate_modules
+
 KERNEL = "f913bd9c704ac8a5fc7f06603d8edc5f93714e9ebadade2a846c4cb0beb410a3"
 
 # A local lab account gets a real user manager and delegated cgroup. The test
@@ -65,7 +67,7 @@ export PATH=/usr/bin:/usr/sbin:/bin HOME=/home/lab XDG_RUNTIME_DIR=/run/user/100
 grep -qw tvxlab=systemd /proc/cmdline
 test "$(cat /proc/1/comm)" = systemd
 trap 'echo TVX_SYSTEMD_FAIL; poweroff -f' EXIT
-user() { /usr/bin/setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs "$@"; }
+user() { /usr/bin/setpriv --reuid=1000 --regid=1000 --groups=1003 --no-new-privs "$@"; }
 manager() { user /usr/bin/systemctl --user --no-pager "$@"; }
 app="$HOME/.local/lib/tunvexa/tunvexa"
 unit=tunvexad.service
@@ -100,7 +102,36 @@ wait_idle() {
 }
 boot=$(cat /proc/sys/kernel/random/boot_id)
 systemctl --version | head -1
+recovery() {
+    socket=/run/tunvexa/network.sock
+    state=/var/lib/tunvexa-network
+    reject 4 user /lab/tunvexa recover
+    reject 3 user /lab/tunvexa recover --yes
+    mkdir -p "$state"
+    chmod 700 "$state"
+    chown 1002:1002 "$state"
+    printf %s '{"Version":1,"UID":1000,"SSH":"192.0.2.2 34219 192.0.2.1 43210","Policy":{"Endpoint":"192.0.2.2:14443","MTU":1400,"Include":null,"Confirmation":0}}' >"$state/policy.json"
+    chmod 600 "$state/policy.json"
+    chown 1002:1002 "$state/policy.json"
+    systemctl start tunvexa-network.socket
+    test -S "$socket"
+    test "$(stat -c %u:%g:%a "$socket")" = "0:1003:660"
+    reject 4 /usr/bin/setpriv --reuid=1001 --regid=1001 --clear-groups --no-new-privs /lab/tunvexa recover --yes
+    reject 4 /usr/bin/setpriv --reuid=1001 --regid=1001 --groups=1003 --no-new-privs /lab/tunvexa recover --yes
+    user /lab/tunvexa recover --yes --json | grep -q 'No network recovery journal'
+    reject 1 user cat "$state/policy.json"
+    /bin/sh /lab/recovery-guest.sh
+    printf corrupted >"$state/network.json"
+    chmod 600 "$state/network.json"
+    chown 1002:1002 "$state/network.json"
+    reject 7 user /lab/tunvexa recover --yes
+    test "$(cat "$state/network.json")" = corrupted
+    systemctl stop tunvexa-network.socket
+    test ! -e "$socket"
+    echo "PASS systemd recovery socket, independent service UID, no journal, foreign UID and corruption refusal"
+}
 if [ ! -f /home/first ]; then
+    recovery
     user /lab/tunvexa install --user --yes
     user "$app" engines verify
     reject 4 user "$app" service start --user --json
@@ -182,7 +213,10 @@ def populate(root, out):
         if not dst.exists():
             shutil.copyfile(src, dst)
 
-    for name in ("/usr/lib/x86_64-linux-gnu/libmount.so.1", "/usr/lib/x86_64-linux-gnu/libkmod.so.2",
+    put(Path("/etc/protocols"))
+    populate_modules(root)
+    for name in ("/usr/bin/ip", "/usr/bin/ss", "/usr/sbin/nft", "/usr/bin/ssh", "/usr/bin/ssh-keygen",
+                 "/usr/bin/unshare", "/usr/bin/nsenter", "/usr/lib/x86_64-linux-gnu/libseccomp.so.2", "/usr/lib/x86_64-linux-gnu/libmount.so.1", "/usr/lib/x86_64-linux-gnu/libkmod.so.2",
                  "/usr/lib/x86_64-linux-gnu/libcap.so.2", "/usr/bin/systemctl", "/usr/bin/setpriv", "/usr/lib/systemd/systemd",
                  "/usr/lib/systemd/systemd-executor", "/usr/lib/systemd/systemd-shutdown"):
         put(Path(name))
@@ -191,16 +225,23 @@ def populate(root, out):
             raise RuntimeError("Missing VM dependency")
         for library in re.findall(r"(/\S+) \(0x[0-9a-f]+\)", listing):
             put(Path(library))
+    for unit in ("sysinit.target", "basic.target", "sockets.target", "paths.target", "timers.target", "slices.target"):
+        put(Path("/usr/lib/systemd/system") / unit)
     for unit in ("default.target", "basic.target", "sockets.target", "timers.target",
                  "paths.target", "shutdown.target", "app.slice", "session.slice"):
         put(Path("/usr/lib/systemd/user") / unit)
-    for name in ("tunvexa", "tunvexa-core"):
+    shutil.copyfile(Path("scripts/recovery-guest.sh"), root / "lab/recovery-guest.sh")
+    for name in ("tunvexa", "tunvexa-core", "network.test"):
         shutil.copyfile(out / name, root / "lab" / name)
+    (root / "usr/libexec").mkdir(exist_ok=True)
+    shutil.copyfile(out / "tunvexa-helper", root / "usr/libexec/tunvexa-helper")
+    for name in ("tunvexa-network.socket", "tunvexa-network@.service"):
+        shutil.copyfile(Path("packaging/linux/systemd") / name, root / "etc/systemd/system" / name)
     shutil.copyfile("/usr/bin/busybox", root / "bin/busybox")
     (root / "bin/sh").symlink_to("busybox")
     for name, value in {
-        "etc/passwd": "root:x:0:0:root:/root:/bin/sh\nlab:x:1000:1000:lab:/home/lab:/bin/sh\n",
-        "etc/group": "root:x:0:\nlab:x:1000:\n",
+        "etc/passwd": "root:x:0:0:root:/root:/bin/sh\nlab:x:1000:1000:lab:/home/lab:/bin/sh\ntunvexa-net:x:1002:1002:guard:/var/lib/tunvexa-network:/bin/false\n",
+        "etc/group": "root:x:0:\nlab:x:1000:\ntunvexa-control:x:1003:lab\ntunvexa-net:x:1002:\n",
         "etc/nsswitch.conf": "passwd: files\ngroup: files\nhosts: files\n",
         "etc/os-release": 'NAME="Tunvexa systemd lab"\nID=tvxlab\n',
         "etc/machine-id": secrets.token_hex(16) + "\n",
@@ -212,8 +253,8 @@ def populate(root, out):
         (root / name).write_text(value)
     for item in root.rglob("*"):
         if not item.is_symlink():
-            item.chmod(0o755 if item.is_dir() or item.parent.name in ("bin", "lab", "systemd", "lib64")
-                       or item.name == "init" or ".so" in item.name else 0o644)
+            item.chmod(0o755 if item.is_dir() or item.parent.name in ("bin", "sbin", "lab", "systemd", "lib64", "libexec")
+                       or item.name == "init" or item.name.endswith(".so") or ".so." in item.name else 0o644)
 
 
 def main(out, kernel):

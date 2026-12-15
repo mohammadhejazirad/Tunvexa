@@ -149,7 +149,7 @@ func (p Policy) valid() bool {
 	return true
 }
 
-func preflight(p Policy) (*lease, error) {
+func preflight(p Policy, ssh string) (*lease, error) {
 	l := &lease{Policy: p}
 	if !p.valid() {
 		return nil, unsafeNetwork
@@ -168,7 +168,7 @@ func preflight(p Policy) (*lease, error) {
 	var id [12]byte
 	rand.Read(id[:])
 	l.Generation = "tvx_" + hex.EncodeToString(id[:])
-	l.Managed, l.ManagementRoute, e = management()
+	l.Managed, l.ManagementRoute, e = verifiedManagement(ssh)
 	// This transaction requires a live management session as a recovery path.
 	if e != nil || !l.Managed.Local.IsValid() {
 		return nil, unsafeNetwork
@@ -186,7 +186,7 @@ func preflight(p Policy) (*lease, error) {
 			return nil, unsafeNetwork
 		}
 	}
-	if _, err := net.InterfaceByName(profiles.Device); err == nil {
+	if !deviceVacant() || bytes.Contains(l.Before.Firewall, []byte("tvx_")) {
 		return nil, conflict
 	}
 	var routes []route
@@ -617,25 +617,50 @@ func (l *lease) rollback(dir string) error {
 	return d.Sync()
 }
 
-func Recover(dir string) error {
+func deviceVacant() bool {
+	links, err := net.Interfaces()
+	if err != nil {
+		return false
+	}
+	for _, link := range links {
+		if link.Name == profiles.Device {
+			return false
+		}
+	}
+	return true
+}
+
+func recoverLease(dir string) (bool, error) {
 	lock, e := storage.Acquire(dir, true)
 	if e != nil {
-		return e
+		return false, e
 	}
 	defer lock.Close()
 	l, e := loadLease(dir)
 	if e != nil || l == nil {
-		return e
+		return false, e
 	}
-	return l.rollback(dir)
+	// A surviving worker can still own the TUN after a watchdog crash.
+	// Leave protection in place until its last descriptor has gone away.
+	if !deviceVacant() {
+		return true, conflict
+	}
+	return true, l.rollback(dir)
 }
 
-// Watch requires a fresh confirmation after setup and regular verified
-// heartbeats thereafter. EOF, timeout and network drift revoke the lease.
-func Watch(dir string, p Policy, control *net.UnixConn) (err error) {
-	if p.Confirmation == 0 {
-		p.Confirmation = time.Minute
+// CLOCK_MONOTONIC stops during suspend. Recheck boot time after a socket
+// wakes up and after verification before granting a new lease.
+func bootTime() (time.Duration, error) {
+	var ts unix.Timespec
+	if err := unix.ClockGettime(unix.CLOCK_BOOTTIME, &ts); err != nil {
+		return 0, unsafeNetwork
 	}
+	return time.Duration(ts.Nano()), nil
+}
+
+// watch requires a fresh confirmation after setup and regular verified
+// heartbeats thereafter. EOF, timeout and network drift revoke the lease.
+func watch(dir string, p Policy, ssh string, control *guardChannel) (err error) {
 	lock, e := storage.Acquire(dir, true)
 	if e != nil {
 		return e
@@ -645,7 +670,7 @@ func Watch(dir string, p Policy, control *net.UnixConn) (err error) {
 	if e != nil {
 		return e
 	}
-	l, e := preflight(p)
+	l, e := preflight(p, ssh)
 	if e != nil {
 		return fmt.Errorf("preflight: %w", e)
 	}
@@ -670,40 +695,47 @@ func Watch(dir string, p Policy, control *net.UnixConn) (err error) {
 	if e = l.apply(func() error { return l.save(dir) }); e != nil {
 		return fmt.Errorf("apply: %w", e)
 	}
-	if _, _, e = control.WriteMsgUnix([]byte{1}, unix.UnixRights(int(tun.Fd())), nil); e != nil {
+	if e = control.challenge('T', tun); e != nil {
 		return unsafeNetwork
 	}
-	deadline := time.Now().Add(p.Confirmation)
+	now, e := bootTime()
+	if e != nil {
+		return e
+	}
+	deadline := now + p.Confirmation
 	for {
 		// Independently observe management loss and network drift even if the
 		// controller stops sending frames while retaining an open socket.
-		next := time.Now().Add(3 * time.Second)
-		if deadline.Before(next) {
-			next = deadline
+		now, e = bootTime()
+		if e != nil || now >= deadline {
+			return unsafeNetwork
 		}
+		next := time.Now().Add(min(3*time.Second, deadline-now))
 		if control.SetReadDeadline(next) != nil {
 			return unsafeNetwork
 		}
-		var frame [2]byte
-		n, e := control.Read(frame[:])
-		if os.IsTimeout(e) && time.Now().Before(deadline) {
-			if l.verify() != nil {
+		op, e := control.receive()
+		if os.IsTimeout(e) {
+			if now, err := bootTime(); err != nil || now >= deadline || l.verify() != nil {
 				return unsafeNetwork
 			}
 			continue
 		}
-		if e != nil || n != 1 {
+		if e != nil {
 			return unsafeNetwork
 		}
-		if frame[0] == 'D' {
+		if op == 'D' {
 			return nil
 		}
-		if frame[0] != 'C' || l.verify() != nil || time.Now().After(deadline) {
+		if op != 'C' || l.verify() != nil {
 			return unsafeNetwork
 		}
-		deadline = time.Now().Add(60 * time.Second)
-		control.SetWriteDeadline(time.Now().Add(time.Second))
-		if _, e = control.Write([]byte{'V'}); e != nil {
+		now, e = bootTime()
+		if e != nil || now >= deadline {
+			return unsafeNetwork
+		}
+		deadline = now + time.Minute
+		if e = control.challenge('V', nil); e != nil {
 			return unsafeNetwork
 		}
 	}

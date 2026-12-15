@@ -68,7 +68,7 @@ func crashAtCheckpoint(t *testing.T, dir, number string) {
 	}
 	defer lock.Close()
 	p := Policy{Endpoint: netip.MustParseAddrPort("192.0.2.2:14443"), MTU: 1400, Confirmation: time.Minute}
-	l, e := preflight(p)
+	l, e := preflight(p, os.Getenv("SSH_CONNECTION"))
 	if e != nil {
 		t.Fatal(e)
 	}

@@ -3,13 +3,11 @@ package network
 import (
 	"crypto/ed25519"
 	"crypto/rand"
-	"errors"
 	"io"
 	"net"
 	"net/netip"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -79,76 +77,7 @@ func TestNamespaceGuard(t *testing.T) {
 		crashAtCheckpoint(t, dir, n)
 		return
 	}
-	if mode == "reject-journal" {
-		if !errors.Is(Recover(dir), conflict) {
-			t.Fatal("untrusted journal accepted")
-		}
-		return
-	}
-	if mode == "recover" {
-		if e := Recover(dir); e != nil {
-			t.Fatal(e)
-		}
-		return
-	}
-	fd, e := strconv.Atoi(os.Getenv("TVX_FD"))
-	if e != nil {
-		t.Fatal(e)
-	}
-	f := os.NewFile(uintptr(fd), "lease")
-	c, e := net.FileConn(f)
-	f.Close()
-	if e != nil {
-		t.Fatal(e)
-	}
-	defer c.Close()
-	p := Policy{Endpoint: netip.MustParseAddrPort("192.0.2.2:14443"), MTU: 1400}
-	switch mode {
-	case "vision":
-		p.Endpoint = netip.MustParseAddrPort("192.0.2.2:14445")
-	case "trojan":
-		p.Endpoint = netip.MustParseAddrPort("192.0.2.2:14446")
-	case "anytls":
-		p.Endpoint = netip.MustParseAddrPort("192.0.2.2:14447")
-	case "hysteria2":
-		p.Endpoint, p.Carrier = netip.MustParseAddrPort("192.0.2.2:14448"), "udp"
-	case "tuic":
-		p.Endpoint, p.Carrier = netip.MustParseAddrPort("192.0.2.2:14449"), "udp"
-	case "shadowsocks":
-		p.Endpoint, p.Carrier = netip.MustParseAddrPort("192.0.2.2:14450"), "tcp+udp"
-	case "ss2022":
-		p.Endpoint, p.Carrier = netip.MustParseAddrPort("192.0.2.2:14451"), "tcp+udp"
-	}
-	for i, protocol := range []string{"vless", "vmess", "trojan"} {
-		for j, kind := range []string{"ws", "grpc", "httpupgrade"} {
-			if mode == protocol+"-"+kind {
-				p.Endpoint = netip.AddrPortFrom(p.Endpoint.Addr(), uint16(14452+3*i+j))
-			}
-		}
-	}
-	if mode == "timeout" {
-		p.Confirmation = 2 * time.Second
-	}
-	if mode == "split" {
-		p.Endpoint = netip.MustParseAddrPort("192.0.2.2:14444")
-		p.Include = []netip.Prefix{netip.MustParsePrefix("198.18.1.0/24"), netip.MustParsePrefix("2001:db8:1::/64")}
-	}
-	e = Watch(dir, p, c.(*net.UnixConn))
-	if mode == "blocked-restart" {
-		if !errors.Is(e, conflict) {
-			t.Fatal("expected blocked restart", e)
-		}
-	} else if mode == "timeout" || mode == "eof" || mode == "gateway" || mode == "dns" || mode == "ssh-loss" || mode == "link-down" || mode == "address" || mode == "foreign-rule" {
-		if !errors.Is(e, unsafeNetwork) {
-			t.Fatal("expected revoked lease", e)
-		}
-	} else if mode == "conflict" {
-		if !errors.Is(e, conflict) {
-			t.Fatal("expected conflict", e)
-		}
-	} else if e != nil {
-		t.Fatal(e)
-	}
+	t.Fatal("expected a crash checkpoint")
 }
 
 // A key-authenticated SSH echo service for management reachability checks.

@@ -1,0 +1,22 @@
+[Unit]
+Description=Tunvexa local network recovery request
+
+[Service]
+User=tunvexa-net
+Group=tunvexa-net
+StateDirectory=tunvexa-network
+StateDirectoryMode=0700
+WorkingDirectory=/var/lib/tunvexa-network
+ExecStart=/usr/libexec/tunvexa-helper --recovery-only
+StandardInput=socket
+StandardOutput=null
+StandardError=journal
+UMask=0077
+NoNewPrivileges=yes
+CapabilityBoundingSet=CAP_NET_ADMIN
+AmbientCapabilities=CAP_NET_ADMIN
+LimitCORE=0
+RestrictAddressFamilies=AF_UNIX AF_NETLINK AF_INET AF_INET6
+RestrictSUIDSGID=yes
+LockPersonality=yes
+TimeoutStopSec=90

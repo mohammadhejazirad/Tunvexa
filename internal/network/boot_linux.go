@@ -5,14 +5,12 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
-	"net"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
 
 	"golang.org/x/sys/unix"
-	"tunvexa/internal/profiles"
 	"tunvexa/internal/storage"
 )
 
@@ -89,14 +87,8 @@ func (l *lease) archivePrevious(dir string, previous *lease) error {
 		bytes.Contains(l.Before.Firewall, []byte("tvx_")) {
 		return conflict
 	}
-	links, err := net.Interfaces()
-	if err != nil {
+	if !deviceVacant() {
 		return conflict
-	}
-	for _, link := range links {
-		if link.Name == profiles.Device {
-			return conflict
-		}
 	}
 	// Retain the original bytes and permissions. A repeated generation or an
 	// unsupported atomic rename is a conflict, never permission to overwrite.

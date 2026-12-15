@@ -35,11 +35,12 @@ integration: build
 cross:
 	sh scripts/cross-build.sh "$(OUT)/cross"
 
-scan: build
+scan: build helper
 	GOBIN="$(abspath $(OUT))" go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
 	PATH="$$(go env GOROOT)/bin:$$PATH" "$(abspath $(OUT))/govulncheck" ./...
 	cd tools/core && PATH="$$(go env GOROOT)/bin:$$PATH" "$(abspath $(OUT))/govulncheck" -tags with_quic,with_utls ./...
 	"$(OUT)/govulncheck" -mode=binary "$(TUNVEXA_TEST_CORE)"
+	"$(OUT)/govulncheck" -mode=binary "$(OUT)/tunvexa-helper"
 
 inventory: build
 	python3 scripts/inventory.py "$(OUT)"
@@ -67,14 +68,23 @@ matrix: build
 	sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"
 	python3 scripts/protocol-evidence.py "$(OUT)"
 
+.PHONY: helper
+helper:
+	@umask 077 && mkdir -p "$(OUT)"
+	umask 077 && CGO_ENABLED=0 go build -trimpath -mod=readonly -buildvcs=false -ldflags="-s -w" -o "$(OUT)/tunvexa-helper" ./cmd/tunvexa-helper
+
+.PHONY: helper-inventory
+helper-inventory: helper
+	python3 scripts/inventory.py "$(OUT)" helper-linux-amd64
+
 .PHONY: network
-network: build
+network: build helper
 	sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"
 	go test -c -o "$(OUT)/network.test" ./internal/network
 	python3 scripts/network-test.py "$(OUT)"
 
 .PHONY: network-wg
-network-wg: build
+network-wg: build helper
 	test -n "$(WG)"
 	sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"
 	go test -c -o "$(OUT)/network.test" ./internal/network
@@ -93,7 +103,7 @@ soak: build
 	unshare --map-current-user --keep-caps --net sh -eu -c 'ip link set lo up; exec setpriv --ambient-caps=-all --inh-caps=-all --no-new-privs env TVX_SAMPLE_SECONDS=86400 python3 -u scripts/cli-test.py "$$1"' soak "$(OUT)/tunvexa"
 
 .PHONY: network-openvpn
-network-openvpn: build
+network-openvpn: build helper
 	sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"
 	go test -c -o "$(OUT)/network.test" ./internal/network
 	go test -c -o "$(OUT)/engine.test" ./internal/engine
@@ -140,7 +150,7 @@ msi: package
 	cd "$(OUT)/msi" && sha256sum --check SHA256SUMS
 
 .PHONY: network-vm
-network-vm: build
+network-vm: build helper
 	test -n "$(LAB_KERNEL)"
 	sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"
 	CGO_ENABLED=0 go test -c -o "$(OUT)/network.test" ./internal/network
@@ -157,8 +167,9 @@ alpine-test: package
 	python3 scripts/linux-package-test.py "$(OUT)" alpine "$(ALPINE_LAB)" "$(LAB_KERNEL)"
 
 .PHONY: systemd-vm
-systemd-vm: build
+systemd-vm: build helper
 	test -n "$(LAB_KERNEL)"
+	CGO_ENABLED=0 go test -c -o "$(OUT)/network.test" ./internal/network
 	python3 scripts/systemd-vm.py "$(OUT)" "$(LAB_KERNEL)"
 
 .PHONY: network-soak
@@ -168,16 +179,17 @@ network-soak: build
 	TVX_NETWORK_SECONDS=86400 python3 -u scripts/network-test.py "$(OUT)"
 
 .PHONY: osv
-osv: cross
+osv: cross helper-inventory
 	@set -eu; for target in linux-amd64 linux-arm64 windows-amd64 windows-arm64 darwin-amd64 darwin-arm64; do \
 		python3 scripts/inventory.py "$(OUT)/cross/$$target" "$$target"; \
 	done
 	cmp docs/sbom.cdx.json "$(OUT)/cross/linux-amd64/sbom.cdx.json"
+	cmp docs/sbom-helper.cdx.json "$(OUT)/helper-inventory/sbom.cdx.json"
 	@umask 077 && mkdir -p "$(abspath $(OUT))/osv"
 	GOWORK=off GOBIN="$(abspath $(OUT))/osv" go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
 	curl --proto '=https' --fail --show-error --silent --max-time 180 --max-filesize 67108864 \
 		-o "$(abspath $(OUT))/osv/Go.zip" https://osv-vulnerabilities.storage.googleapis.com/Go/all.zip
-	python3 scripts/osv-inventory.py "$(abspath $(OUT))/osv/osv-scanner" "$(abspath $(OUT))/osv/Go.zip" "$(abspath $(OUT))/cross/"*/sbom.cdx.json docs/sbom-xray.cdx.json
+	python3 scripts/osv-inventory.py "$(abspath $(OUT))/osv/osv-scanner" "$(abspath $(OUT))/osv/Go.zip" "$(abspath $(OUT))/cross/"*/sbom.cdx.json docs/sbom-xray.cdx.json docs/sbom-helper.cdx.json
 
 .PHONY: trojan-stock trojan-repeat
 TROJAN_RUNS ?= 350

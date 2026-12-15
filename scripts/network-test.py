@@ -632,11 +632,54 @@ def run(out, root, children):
         if boot_case == "interrupt":
             durable.mkdir(mode=0o700)
 
-    def guard(mode, channel):
+    def policy(mode):
+        port = outbounds.get(mode, outbounds["full"])["server_port"]
+        config = dict(Endpoint=f"{PEER}:{port}")
+        if mode in ("hysteria2", "tuic"):
+            config["Carrier"] = "udp"
+        elif mode in ("shadowsocks", "ss2022"):
+            config["Carrier"] = "tcp+udp"
+        config.update(MTU=1400, Include=["198.18.1.0/24", "2001:db8:1::/64"] if mode == "split" else None,
+                      Confirmation=2_000_000_000 if mode in ("timeout", "sleep-expiry") else 0)
+        return dict(Version=1, UID=os.getuid(), SSH=os.environ["SSH_CONNECTION"], Policy=config)
+
+    def launch(folder, channel, *options):
+        return start("/usr/bin/setpriv", "--ambient-caps=-all,+net_admin", "--inh-caps=-all,+net_admin",
+                     "--bounding-set=-all,+net_admin", "--no-new-privs", out / "tunvexa-helper", *options,
+                     stdin=channel, cwd=folder, env={"LANG": "C"}, stderr=sp.PIPE)
+
+    def challenge(client, proc, operation):
+        client.settimeout(8)
+        hello = client.recv(18)
+        if len(hello) != 17 or hello[0] != 1:
+            raise RuntimeError(("helper handshake", proc.wait(timeout=8), proc.stderr.read()))
+        client.sendall(operation + hello[1:])
+        return hello[1:]
+
+    def guard(mode, client=None):
         folder = durable if boot_case else root
-        env = dict(os.environ, TVX_TRIAL=mode, TVX_FD=str(channel.fileno()), TVX_LAB_DIR=str(folder))
-        return start(out / "network.test", "-test.run=^TestNamespaceGuard$", env=env,
-                     pass_fds=(channel.fileno(),))
+        if mode.startswith("checkpoint-"):
+            env = dict(os.environ, TVX_TRIAL=mode, TVX_LAB_DIR=str(folder))
+            return start(out / "network.test", "-test.run=^TestNamespaceGuard$", env=env)
+        (folder / "policy.json").write_text(json.dumps(policy(mode), separators=(",", ":")))
+        recovery = mode in ("recover", "reject-journal", "empty")
+        if recovery or mode == "blocked-restart":
+            left, right = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+            with left, right:
+                proc = launch(folder, right)
+                right.close()
+                nonce = challenge(left, proc, b"R" if recovery else b"S")
+                if recovery:
+                    status = b"F" if mode == "reject-journal" else b"K" if mode == "recover" else b"N"
+                    assert left.recv(18) == status + nonce
+                code = proc.wait(timeout=8)
+                assert code == (0 if mode in ("recover", "empty") else 7), (mode, code, proc.stderr.read())
+                return
+        assert client is not None
+        proc = launch(folder, client[1])
+        client[1].close()
+        challenge(client[0], proc, b"S")
+        return proc
 
     probes = [(A, 13000), (DNS, 53), (AAAA, 13000)]
     for dest in probes:
@@ -647,26 +690,62 @@ def run(out, root, children):
         wireguard(out, ns, root)
     before = snapshot()
     if not boot_case:
+        # The sender UID alone cannot authorize a transferred endpoint.
+        # A different PID must fail even when it has the correct nonce.
+        for fault in ("uid", "bad-policy", "readonly", "stale-ssh", "sender", "extra", "truncated", "operation"):
+            config = policy("full")
+            if fault == "uid":
+                config["UID"] += 1
+            if fault == "stale-ssh":
+                config["SSH"] = f"{PEER} 1 {CLIENT} 43210"
+            raw = json.dumps(config, separators=(",", ":"))
+            (root / "policy.json").write_text(raw + (" " if fault == "bad-policy" else ""))
+            left, right = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+            with left, right:
+                opts = ["--recovery-only"] if fault == "readonly" else []
+                proc = launch(root, right, *opts)
+                right.close()
+                left.settimeout(5)
+                hello = left.recv(18)
+                if fault in ("uid", "bad-policy"):
+                    assert not hello
+                else:
+                    assert len(hello) == 17 and hello[0] == 1
+                    request = b"S" + hello[1:]
+                    if fault == "sender":
+                        sp.run([sys.executable, "-c",
+                                "import os,sys; os.write(int(sys.argv[1]),sys.stdin.buffer.read())",
+                                str(left.fileno())], input=request, pass_fds=(left.fileno(),), check=True)
+                    elif fault == "extra":
+                        left.sendmsg([request], [(socket.SOL_SOCKET, socket.SCM_RIGHTS, array.array("i", [left.fileno()]))])
+                    elif fault == "truncated":
+                        left.sendall(request + b"x")
+                    elif fault == "operation":
+                        left.sendall(b"!" + hello[1:])
+                    else:
+                        left.sendall(request)
+                assert proc.wait(timeout=8) == (5 if fault == "stale-ssh" else 4), fault
+            assert not (root / "network.json").exists() and snapshot() == before
+        print("PASS helper UID, policy, recovery scope, stale SSH, PID, rights, length and opcode rejection", flush=True)
         for checkpoint in range(7):
-            with socket.socket(socket.AF_UNIX) as ctl:
-                assert guard("checkpoint-" + str(checkpoint), ctl).wait(timeout=10) == -signal.SIGKILL
-                journal = root / "network.json"
-                valid = journal.read_bytes()
-                lease_data = json.loads(valid)
-                assert bool(lease_data.get("Retiring")) == (checkpoint == 6)
-                assert len(lease_data["MAC"]) == 64 and (root / "network.key").stat().st_mode & 0o777 == 0o600
-                changed = valid.replace(b'"MTU":1400', b'"MTU":1401')
-                assert changed != valid
-                live = snapshot()
-                journal.write_bytes(changed)
-                assert guard("reject-journal", ctl).wait(timeout=10) == 0
-                assert snapshot() == live and journal.read_bytes() == changed
-                journal.write_bytes(valid)
-                assert guard("recover", ctl).wait(timeout=10) == 0
-                assert guard("recover", ctl).wait(timeout=10) == 0
-                assert snapshot() == before and not journal.exists()
-                heartbeat(session)
-                stop(ssh())
+            assert guard("checkpoint-" + str(checkpoint)).wait(timeout=10) == -signal.SIGKILL
+            journal = root / "network.json"
+            valid = journal.read_bytes()
+            lease_data = json.loads(valid)
+            assert bool(lease_data.get("Retiring")) == (checkpoint == 6)
+            assert len(lease_data["MAC"]) == 64 and (root / "network.key").stat().st_mode & 0o777 == 0o600
+            changed = valid.replace(b'"MTU":1400', b'"MTU":1401')
+            assert changed != valid
+            live = snapshot()
+            journal.write_bytes(changed)
+            guard("reject-journal")
+            assert snapshot() == live and journal.read_bytes() == changed
+            journal.write_bytes(valid)
+            guard("recover")
+            guard("empty")
+            assert snapshot() == before and not journal.exists()
+            heartbeat(session)
+            stop(ssh())
             print("PASS signed journal, tamper refusal, SSH and repeat recovery after SIGKILL at checkpoint", checkpoint, flush=True)
     if boot_case == "recover":
         journal = durable / "network.json"
@@ -678,8 +757,7 @@ def run(out, root, children):
         assert prior["Generation"].encode() not in before[4]
         assert all(b"50721" not in data for data in before[:2])
         assert b"tvx0" not in ip("-j", "link", "show")
-        with socket.socket(socket.AF_UNIX) as ctl:
-            assert guard("reject-journal", ctl).wait(timeout=8) == 0
+        guard("reject-journal")
         assert journal.read_bytes() == previous and snapshot() == before
         heartbeat(session)
         stop(ssh())
@@ -687,8 +765,7 @@ def run(out, root, children):
 
         def blocked():
             unchanged, state = journal.read_bytes(), snapshot()
-            with socket.socket(socket.AF_UNIX) as ctl:
-                assert guard("blocked-restart", ctl).wait(timeout=8) == 0
+            guard("blocked-restart")
             assert snapshot() == state and journal.read_bytes() == unchanged
             heartbeat(session)
 
@@ -716,15 +793,24 @@ def run(out, root, children):
         assert snapshot() == before
         print("PASS stale rollback, stale firewall, rule, occupied archive and invalid journals refused", flush=True)
     trials = [*outbounds, "timeout", "eof", "gateway", "dns", "link-down", "address", "foreign-rule",
-              "ssh-loss", "recover-kill", "conflict"]
+              "ssh-loss", "replay", "terminate", "recover-kill", "conflict"]
+    if os.environ.get("TVX_VM_SLEEP") == "1":
+        trials.insert(trials.index("timeout"), "sleep-expiry")
     for trial in (["full"] if boot_case else trials):
         ctl, control = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         with ctl, control:
             ctl.settimeout(10)
-            lease = guard(trial, control)
-            control.close()
-            msg, ancillary, _, _ = ctl.recvmsg(1, socket.CMSG_SPACE(4))
-            assert msg == b"\x01" and ancillary, (trial, lease.poll())
+            lease = guard(trial, (ctl, control))
+            msg, ancillary, flags, _ = ctl.recvmsg(18, socket.CMSG_SPACE(4))
+            if len(msg) != 17 or msg[:1] != b"T" or len(ancillary) != 1 or flags:
+                raise RuntimeError((trial, lease.wait(timeout=8), lease.stderr.read()))
+            assert ancillary[0][:2] == (socket.SOL_SOCKET, socket.SCM_RIGHTS) and len(ancillary[0][2]) == 4
+
+            def confirm(token):
+                ctl.send(b"C" + token[1:])
+                ack = ctl.recv(18)
+                assert len(ack) == 17 and ack[:1] == b"V" and token[1:] != ack[1:]
+                return ack
             if boot_case == "recover":
                 assert archive.read_bytes() == previous and archive.stat().st_mode & 0o777 == 0o600
                 active = json.loads(journal.read_bytes())
@@ -737,6 +823,18 @@ def run(out, root, children):
             assert (b"tvx0" in ip("-j", "route", "get", "203.0.113.8")) == (trial != "split")
             heartbeat(session)
             stop(ssh())
+            if trial == "full" and not boot_case:
+                active = snapshot()
+                folder = root / "independent"
+                folder.mkdir(mode=0o700)
+                (folder / "policy.json").write_bytes((root / "policy.json").read_bytes())
+                first, second = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+                with first, second:
+                    contender = launch(folder, second)
+                    second.close()
+                    challenge(first, contender, b"R")
+                    assert contender.wait(timeout=8) == 7 and snapshot() == active
+                print("PASS a second workspace could not acquire the live network lease", flush=True)
             if trial == "split":
                 datagram(PEER, 13000)
             if trial in outbounds:
@@ -764,8 +862,7 @@ def run(out, root, children):
                     except Exception as exc:
                         raise RuntimeError(f"Data path failed for {trial} on attempt {attempt+1}") from exc
                     heartbeat(session)
-                    ctl.send(b"C")
-                    assert ctl.recv(1) == b"V"
+                    msg = confirm(msg)
                     if boot_case == "interrupt":
                         raw = (durable / "network.json").read_bytes()
                         assert json.loads(raw)["Boot"] == Path("/proc/sys/kernel/random/boot_id").read_text()
@@ -787,8 +884,7 @@ def run(out, root, children):
                         heartbeat(session)
                         stop(ssh())
                         verify(root)
-                        ctl.send(b"C")
-                        assert ctl.recv(1) == b"V"
+                        msg = confirm(msg)
                         print("PASS guest resumed, SSH continuity, fresh login, UDP, DNS and HTTPS", flush=True)
                     core.kill()
                     core.wait(timeout=4)
@@ -806,48 +902,72 @@ def run(out, root, children):
                         continue
                     raise AssertionError("direct UDP or DNS leak")
                 heartbeat(session)
-                ctl.send(b"D")
+                ctl.send(b"D" + msg[1:])
+            elif trial == "sleep-expiry":
+                assert "tvxlab=network" in Path("/proc/cmdline").read_text().split()
+                start_mono = time.monotonic()
+                start_boot = time.clock_gettime(time.CLOCK_BOOTTIME)
+                Path("/run/tvx/suspend-expire").touch(exist_ok=False)
+                until(lambda: Path("/run/tvx/resumed-expire").is_file())
+                delta = time.clock_gettime(time.CLOCK_BOOTTIME) - start_boot
+                elapsed = time.monotonic() - start_mono
+                assert elapsed < 2 < delta, (elapsed, delta)
+                ctl.send(b"C" + msg[1:])
+                assert not ctl.recv(18)
+                print(f"PASS expired confirmation refused after {delta:.2f}s boot time, {elapsed:.2f}s awake", flush=True)
             elif trial == "ssh-loss":
                 stop(session)
                 # Retain the control socket. The watchdog must detect the loss itself.
             elif trial == "dns":
                 (root / "resolv").write_text("nameserver 198.18.0.54\n")
-                ctl.send(b"C")
+                ctl.send(b"C" + msg[1:])
             elif trial == "address":
                 ip("address", "add", "198.51.100.1/32", "dev", "tvx0")
-                ctl.send(b"C")
+                ctl.send(b"C" + msg[1:])
             elif trial == "foreign-rule":
                 ip("-6", "rule", "add", "priority", "18001", "to", "2001:db8:5::/64", "table", "main")
-                ctl.send(b"C")
+                ctl.send(b"C" + msg[1:])
             elif trial == "link-down":
                 ip("link", "set", "tvx0", "down")
-                ctl.send(b"C")
+                ctl.send(b"C" + msg[1:])
             elif trial == "gateway":
                 ip("route", "add", PEER + "/32", "dev", "lo")
-                ctl.send(b"C")
+                ctl.send(b"C" + msg[1:])
+            elif trial == "replay":
+                old = msg
+                msg = confirm(msg)
+                ctl.send(b"C" + old[1:])
+            elif trial == "terminate":
+                lease.terminate()
             elif trial == "eof":
                 ctl.close()
             elif trial == "recover-kill":
                 lease.kill()
+                assert lease.wait(timeout=8) == -signal.SIGKILL
+                active = snapshot()
+                guard("reject-journal")
+                assert snapshot() == active and (root / "network.json").is_file()
+                print("PASS recovery refused while a surviving process retained the TUN descriptor", flush=True)
             elif trial == "conflict":
                 table = json.loads((root / "network.json").read_text())["Generation"]
                 nft("add", "chain", "inet", table, "unrelated")
-                ctl.send(b"D")
+                ctl.send(b"D" + msg[1:])
             os.close(fd)
             if trial == "recover-kill":
-                assert lease.wait(timeout=8) == -signal.SIGKILL
                 journal = root / "network.json"
                 valid = journal.read_bytes()
                 lease_state = json.loads(valid)
                 for changed in [valid[:-7], valid.replace(lease_state["Boot"].strip().encode(), b"invalid-boot")]:
                     journal.write_bytes(changed)
-                    assert guard("reject-journal", ctl).wait(timeout=8) == 0
+                    guard("reject-journal")
                     assert journal.exists() and b"50721" in ip("-j", "-4", "rule")
                 journal.write_bytes(valid)
-                assert guard("recover", ctl).wait(timeout=8) == 0
-                assert guard("recover", ctl).wait(timeout=8) == 0
+                guard("recover")
+                guard("empty")
             else:
-                assert lease.wait(timeout=10) == 0
+                expected = 0 if trial in outbounds else 7 if trial == "conflict" else 5
+                code = lease.wait(timeout=10)
+                assert code == expected, (trial, code, lease.stderr.read())
             if trial == "ssh-loss":
                 session = ssh()
                 record_management()

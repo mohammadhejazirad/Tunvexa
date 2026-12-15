@@ -26,9 +26,16 @@ notices = defaultdict(list)
 components = {}
 dependencies = []
 optional = target == "xray-linux-amd64"
-dest = out / "optional-xray" if optional else out
+dest = out
+binaries = ("tunvexa", "tunvexa-core")
+if optional:
+    dest = out / "optional-xray"
+    binaries = ("tunvexa-xray",)
+elif target == "helper-linux-amd64":
+    dest = out / "helper-inventory"
+    binaries = ("tunvexa-helper",)
 dest.mkdir(exist_ok=True, mode=0o700)
-for binary in (("tunvexa-xray",) if optional else ("tunvexa", "tunvexa-core")):
+for binary in binaries:
     file = out / (binary + suffix)
     data = json.loads(go("version", "-m", "-json", str(file)))
     components[binary] = {

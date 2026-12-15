@@ -59,6 +59,7 @@ tunvexa [options] [command]
   run --profile ID --mode proxy --probe HTTPS_URL
   connect ID --mode proxy [--dry-run] [--probe HTTPS_URL]
   routing show | connect ID --mode tunnel --dry-run
+  recover --yes                Request installed Linux network recovery
   daemon run | service status
   service start|stop|restart|enable|disable --user --yes
   connect --profile ID --daemon --probe HTTPS_URL [--auto-reconnect]
@@ -379,6 +380,11 @@ func Main(ctx context.Context, args []string) int {
 			report.Check = &check
 		}
 		return o.output(report, nil)
+	case "recover":
+		if !o.has("yes") {
+			return o.output(nil, domain.Fail(domain.Permission, "Confirm rollback of the service-owned network lease with --yes."))
+		}
+		return o.output(network.RequestRecovery(ctx))
 	case "routing show":
 		return o.output(network.Preview())
 	case "engines list":

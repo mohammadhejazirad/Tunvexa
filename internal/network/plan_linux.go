@@ -107,6 +107,10 @@ func management() (Management, route, error) {
 	if !ok && os.Getenv("SSH_CLIENT") == "" && os.Getenv("SSH_TTY") == "" {
 		return Management{}, route{}, nil
 	}
+	return verifiedManagement(raw)
+}
+
+func verifiedManagement(raw string) (Management, route, error) {
 	m, e := parseSSH(raw)
 	if e != nil || !established(m) {
 		return Management{}, route{}, domain.Fail(domain.Policy, sshWarning)
