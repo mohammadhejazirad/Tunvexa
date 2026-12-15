@@ -1,0 +1,221 @@
+"""Boot an isolated systemd guest twice to exercise the installed user unit."""
+import hashlib
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import subprocess as sp
+import sys
+import tempfile
+
+KERNEL = "f913bd9c704ac8a5fc7f06603d8edc5f93714e9ebadade2a846c4cb0beb410a3"
+
+# A local lab account gets a real user manager and delegated cgroup. The test
+# deliberately omits PAM and logind. This tests manager startup, not lingering.
+USER = """[Unit]
+Description=Isolated user manager
+DefaultDependencies=no
+[Service]
+Type=notify-reload
+User=lab
+Group=lab
+Environment=XDG_RUNTIME_DIR=/run/user/1000 HOME=/home/lab
+RuntimeDirectory=user/1000
+RuntimeDirectoryMode=0700
+Delegate=yes
+DelegateSubgroup=init.scope
+ExecStart=/usr/lib/systemd/systemd --user
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/console
+"""
+TEST = """[Unit]
+Description=Test installed daemon
+DefaultDependencies=no
+Wants=user@1000.service
+After=user@1000.service
+[Service]
+Type=oneshot
+ExecStart=/bin/sh /lab/verify
+StandardOutput=tty
+StandardError=tty
+TTYPath=/dev/console
+"""
+INIT = r"""#!/bin/sh
+set -eu
+export PATH=/usr/bin:/usr/sbin:/bin
+/bin/busybox --install -s /bin
+mount -t proc proc /proc
+mount -t sysfs sys /sys
+mount -t devtmpfs dev /dev
+grep -qw tvxlab=systemd /proc/cmdline
+mount -t ext4 /dev/vda /home
+mkdir -p /home/lab /dev/pts
+mount -t devpts devpts /dev/pts
+chown 1000:1000 /home/lab /lab/tunvexa /lab/tunvexa-core
+chmod 700 /home/lab
+chmod 755 /
+chmod 1777 /tmp
+exec /usr/lib/systemd/systemd --system --unit=guest.service --log-target=console --log-level=warning --show-status=no
+"""
+VERIFY = r"""#!/bin/sh
+set -eu
+export PATH=/usr/bin:/usr/sbin:/bin HOME=/home/lab XDG_RUNTIME_DIR=/run/user/1000
+grep -qw tvxlab=systemd /proc/cmdline
+test "$(cat /proc/1/comm)" = systemd
+trap 'echo TVX_SYSTEMD_FAIL; poweroff -f' EXIT
+user() { /usr/bin/setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs "$@"; }
+manager() { user /usr/bin/systemctl --user --no-pager "$@"; }
+app="$HOME/.local/lib/tunvexa/tunvexa"
+unit=tunvexad.service
+wait_idle() {
+    i=0
+    while [ "$i" -lt 100 ]; do
+        current=$(manager show -p MainPID --value "$unit")
+        if [ "$current" -gt 1 ] && [ "$current" != "$1" ] &&
+           user "$app" service status --json | grep -q '"running":true' &&
+           user "$app" status --json | grep -q '"state":"Disconnected"'; then
+            test "$(readlink /proc/"$current"/exe)" = "$app"
+            grep -q '^NoNewPrivs:[[:space:]]*1$' /proc/"$current"/status
+            grep -q '^CapEff:[[:space:]]*0000000000000000$' /proc/"$current"/status
+            grep -q '^Uid:[[:space:]]*1000[[:space:]]' /proc/"$current"/status
+            grep -Eq '^Max core file size +0 +0 +bytes' /proc/"$current"/limits
+            grep -q 'tunvexad.service' /proc/"$current"/cgroup
+            return
+        fi
+        i=$((i+1))
+        sleep .1
+    done
+    echo "No verified idle user daemon"
+    exit 1
+}
+boot=$(cat /proc/sys/kernel/random/boot_id)
+systemctl --version | head -1
+if [ ! -f /home/first ]; then
+    user /lab/tunvexa install --user --yes
+    user "$app" engines verify
+    manager daemon-reload
+    manager enable --now "$unit"
+    manager is-enabled "$unit"
+    wait_idle 0
+    echo "$boot" >/home/first
+    sync
+    echo TVX_SYSTEMD_INSTALLED
+    trap - EXIT
+    reboot -f
+else
+    test "$(cat /home/first)" != "$boot"
+    manager is-enabled "$unit"
+    wait_idle 0
+    echo "PASS auto-start after reboot in a fresh systemd user manager"
+    old="$current"
+    manager kill --signal=KILL --kill-whom=main "$unit"
+    wait_idle "$old"
+    test "$(manager show -p NRestarts --value "$unit")" -ge 1
+    echo "PASS automatic restart after SIGKILL with new PID and checked IPC"
+    manager restart "$unit"
+    wait_idle "$current"
+    manager stop "$unit"
+    test ! -e "$HOME/.local/share/tunvexa/foreground.sock"
+    manager start "$unit"
+    wait_idle 0
+    manager disable --now "$unit"
+    user /lab/tunvexa uninstall --user --yes
+    manager daemon-reload
+    test ! -e "$app"
+    test ! -e "$HOME/.config/systemd/user/$unit"
+    test "$(manager show -p LoadState --value "$unit")" = not-found
+    echo "PASS manual restart, stop, start, disable and uninstall"
+    echo TVX_SYSTEMD_PASS
+    trap - EXIT
+    poweroff -f
+fi
+"""
+
+
+def populate(root, out):
+    for directory in ("bin", "usr/bin", "usr/lib/systemd/user", "etc/systemd/system", "lab",
+                      "proc", "dev", "sys", "run", "tmp", "home", "var", "root"):
+        (root / directory).mkdir(parents=True, exist_ok=True)
+
+    def put(src):
+        dst = root / src.relative_to("/")
+        dst.parent.mkdir(parents=True, exist_ok=True)
+        if not dst.exists():
+            shutil.copyfile(src, dst)
+
+    for name in ("/usr/lib/x86_64-linux-gnu/libmount.so.1", "/usr/lib/x86_64-linux-gnu/libkmod.so.2",
+                 "/usr/lib/x86_64-linux-gnu/libcap.so.2", "/usr/bin/systemctl", "/usr/bin/setpriv", "/usr/lib/systemd/systemd",
+                 "/usr/lib/systemd/systemd-executor", "/usr/lib/systemd/systemd-shutdown"):
+        put(Path(name))
+        listing = sp.check_output(["ldd", name], env={"LANG": "C", "PATH": "/usr/bin"}, text=True)
+        if "not found" in listing:
+            raise RuntimeError("Missing VM dependency")
+        for library in re.findall(r"(/\S+) \(0x[0-9a-f]+\)", listing):
+            put(Path(library))
+    for unit in ("default.target", "basic.target", "sockets.target", "timers.target",
+                 "paths.target", "shutdown.target", "app.slice", "session.slice"):
+        put(Path("/usr/lib/systemd/user") / unit)
+    for name in ("tunvexa", "tunvexa-core"):
+        shutil.copyfile(out / name, root / "lab" / name)
+    shutil.copyfile("/usr/bin/busybox", root / "bin/busybox")
+    (root / "bin/sh").symlink_to("busybox")
+    for name, value in {
+        "etc/passwd": "root:x:0:0:root:/root:/bin/sh\nlab:x:1000:1000:lab:/home/lab:/bin/sh\n",
+        "etc/group": "root:x:0:\nlab:x:1000:\n",
+        "etc/nsswitch.conf": "passwd: files\ngroup: files\nhosts: files\n",
+        "etc/os-release": 'NAME="Tunvexa systemd lab"\nID=tvxlab\n',
+        "etc/machine-id": secrets.token_hex(16) + "\n",
+        "etc/systemd/system/user@1000.service": USER,
+        "etc/systemd/system/guest.service": TEST,
+        "init": INIT,
+        "lab/verify": VERIFY,
+    }.items():
+        (root / name).write_text(value)
+    for item in root.rglob("*"):
+        if not item.is_symlink():
+            item.chmod(0o755 if item.is_dir() or item.parent.name in ("bin", "lab", "systemd", "lib64")
+                       or item.name == "init" or ".so" in item.name else 0o644)
+
+
+def main(out, kernel):
+    if (not __debug__ or not os.geteuid()
+            or hashlib.sha256(kernel.read_bytes()).hexdigest() != KERNEL):
+        sys.exit("Run unprivileged with assertions and the verified lab kernel")
+    os.umask(0o077)
+    with tempfile.TemporaryDirectory() as tmp:
+        work = Path(tmp)
+        root = work / "root"
+        populate(root, out)
+        files = b"".join(os.fsencode(str(x.relative_to(root))) + b"\0" for x in root.rglob("*"))
+        image = work / "lab.cpio"
+        with image.open("wb") as stream:
+            sp.run(["cpio", "--null", "--quiet", "-o", "-H", "newc", "--owner=0:0"],
+                   input=files, stdout=stream, cwd=root, check=True)
+        with (work / "home.ext4").open("xb") as file:
+            file.truncate(128 << 20)
+        sp.run(["/usr/sbin/mke2fs", "-t", "ext4", "-q", work / "home.ext4"], check=True)
+        args = ["qemu-system-x86_64", "-nodefaults", "-enable-kvm", "-cpu", "host", "-smp", "2",
+                "-m", "1024", "-nic", "none", "-drive", "if=virtio,format=raw,file=home.ext4",
+                "-display", "none", "-serial", "stdio", "-kernel", kernel, "-initrd", image,
+                "-append", "console=ttyS0 quiet tvxlab=systemd"]
+        with (work / "serial").open("w+b") as serial:
+            try:
+                sp.run(args, cwd=work, stdin=sp.DEVNULL, stdout=serial, stderr=sp.STDOUT,
+                       timeout=40, check=True)
+            finally:
+                serial.seek(0)
+                data = serial.read().decode(errors="replace").replace("\r", "")
+                # Keep terminal control sequences and transient machine identifiers
+                # from systemd's serial console out of test output.
+                for line in data.splitlines():
+                    if line.startswith(("systemd ", "TVX_SYSTEMD_", "PASS ", "Verified sing-box")):
+                        print(ascii(line)[1:-1])
+        if ("TVX_SYSTEMD_FAIL" in data or data.count("TVX_SYSTEMD_INSTALLED") != 1
+                or data.count("TVX_SYSTEMD_PASS") != 1):
+            sys.exit("User manager lab did not pass")
+
+
+if __name__ == "__main__":
+    main(*(Path(x).absolute() for x in sys.argv[1:]))

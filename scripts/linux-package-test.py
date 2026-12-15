@@ -126,7 +126,8 @@ def alpine(work, out, package, inputs, kernel):
     wrong[-200] ^= 0x40
     (root / "tampered.apk").write_bytes(wrong)
     for file in ("engine.test", "lab-server"):
-        shutil.copyfile(out / file, root / file)
+        src = "alpine-engine.test" if file == "engine.test" else file
+        shutil.copyfile(out / src, root / file)
         (root / file).chmod(0o755)
     (root / "init").write_text(r"""#!/bin/sh
 set -eu
@@ -188,7 +189,7 @@ poweroff -f
         file.truncate(128 << 20)
     sp.run(["/usr/sbin/mke2fs", "-t", "ext4", "-q", cache], check=True)
     proc = sp.run(["qemu-system-x86_64", "-drive", "if=virtio,format=raw,file=cache.ext4", "-nodefaults", "-no-reboot", "-display", "none",
-                   "-enable-kvm", "-cpu", "host", "-smp", "2", "-m", "1024", "-nic", "none",
+                   "-enable-kvm", "-cpu", "host", "-smp", "2", "-m", "1536", "-nic", "none",
                    "-serial", "stdio", "-kernel", kernel, "-initrd", image,
                    "-append", "console=ttyS0 quiet panic=1 tvxlab=apk"],
                   cwd=work, stdin=sp.DEVNULL, capture_output=True, timeout=110)
