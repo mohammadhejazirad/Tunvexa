@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -55,7 +56,7 @@ func TestTLSLab(t *testing.T) {
 	defer handshake.Close()
 	for _, scheme := range []string{"vless-tls", "vless-vision", "vless-reality", "vless-reality-vision", "vless-wrong-key", "trojan", "trojan-ws", "trojan-grpc", "trojan-httpupgrade", "anytls", "https", "hysteria2", "tuic", "wrong-password", "wrong-host"} {
 		t.Run(scheme, func(t *testing.T) {
-			ctx, cancel := context.WithTimeout(t.Context(), 8*time.Second)
+			ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 			defer cancel()
 			password := rand.Text()
 			port := free(t)
@@ -159,7 +160,9 @@ func TestTLSLab(t *testing.T) {
 				t.Fatal(e)
 			}
 			defer f.Close()
-			worker := command(ctx, f, "run")
+			child, end := context.WithCancel(ctx)
+			defer end()
+			worker := command(child, f, "run")
 			worker.Env = append(worker.Env, "SSL_CERT_FILE="+ca)
 			worker.Stdin = bytes.NewReader(request)
 			frames, e := worker.StdoutPipe()
@@ -169,7 +172,8 @@ func TestTLSLab(t *testing.T) {
 			if e = worker.Start(); e != nil {
 				t.Fatal(e)
 			}
-			defer func() { cancel(); _ = worker.Wait() }()
+			closeWorker := sync.OnceFunc(func() { end(); _ = worker.Wait() })
+			defer closeWorker()
 			if _, e = io.ReadFull(frames, make([]byte, 16)); e != nil {
 				t.Fatal("worker startup", e)
 			}
@@ -187,6 +191,9 @@ func TestTLSLab(t *testing.T) {
 					t.Run("udp4", func(t *testing.T) { udpRoundTrip(t, spec.Ports.SOCKS) })
 				}
 				t.Run("ipv6-origin", func(t *testing.T) { ipv6Destination(t, ctx, spec) })
+				t.Run("duplex", func(t *testing.T) { duplex(t, ctx, spec) })
+				closeWorker()
+				t.Run("reconnect", func(t *testing.T) { reopen(t, ctx, spec, ca, nil) })
 			}
 		})
 	}

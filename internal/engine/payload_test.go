@@ -4,12 +4,15 @@ import (
 	"bytes"
 	"context"
 	"crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/binary"
 	"fmt"
 	"io"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"testing"
 	"time"
 )
@@ -88,5 +91,99 @@ func ipv6Destination(t *testing.T, ctx context.Context, s Spec) {
 	s.roots.AddCert(origin.Certificate())
 	if e = s.probe(ctx); e != nil {
 		t.Fatal("IPv6 origin", e)
+	}
+}
+
+// Exercise actual body integrity in both directions, independently of HEAD
+// health checks. Each path gets fresh data and a new connection.
+func duplex(t *testing.T, ctx context.Context, s Spec) {
+	t.Helper()
+	const size = 32768
+	origin := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		data, err := io.ReadAll(io.LimitReader(r.Body, size+1))
+		if err != nil || len(data) != size || r.Method != http.MethodPost {
+			http.Error(w, "bad body", http.StatusBadRequest)
+			return
+		}
+		w.Write(data)
+	}))
+	defer origin.Close()
+	pool := x509.NewCertPool()
+	pool.AddCert(origin.Certificate())
+	socks, httpProxy := s.Ports.URLs()
+	for _, proxy := range []string{socks, httpProxy} {
+		addr, err := url.Parse(proxy)
+		if err != nil {
+			t.Fatal(err)
+		}
+		tr := &http.Transport{Proxy: http.ProxyURL(addr), DisableKeepAlives: true,
+			TLSClientConfig: &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}}
+		payload := make([]byte, size)
+		rand.Read(payload)
+		req, err := http.NewRequestWithContext(ctx, http.MethodPost, origin.URL, bytes.NewReader(payload))
+		if err != nil {
+			t.Fatal(err)
+		}
+		res, err := tr.RoundTrip(req)
+		if err != nil {
+			t.Fatal("proxy transfer", err)
+		}
+		got, err := io.ReadAll(io.LimitReader(res.Body, size+1))
+		res.Body.Close()
+		if err != nil || res.StatusCode != 200 || !bytes.Equal(payload, got) {
+			t.Fatal("corrupt payload on", addr.Scheme)
+		}
+	}
+}
+
+// Start the exact same profile with the original ports and a fresh worker.
+// Only this test process can supply a private PKI for the upstream proxy.
+func reopen(t *testing.T, ctx context.Context, s Spec, ca string, stopRemote func()) {
+	t.Helper()
+	if err := s.collision(); err != nil {
+		t.Fatal("first worker retained a listener")
+	}
+	cfg, err := s.config()
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := openCore(s.Core)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	child, cancel := context.WithCancel(ctx)
+	defer cancel()
+	cmd := command(child, f, "run")
+	if ca != "" {
+		cmd.Env = append(cmd.Env, "SSL_CERT_FILE="+ca)
+	}
+	cmd.Stdin = bytes.NewReader(cfg)
+	frames, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		cancel()
+		cmd.Wait()
+		if s.collision() != nil {
+			t.Error("second worker retained a listener")
+		}
+	}()
+	if _, err = io.ReadFull(frames, make([]byte, 16)); err != nil {
+		t.Fatal("second worker did not start")
+	}
+	if err = s.probe(ctx); err != nil {
+		t.Fatal("second dual probe failed")
+	}
+	duplex(t, ctx, s)
+	if stopRemote != nil {
+		stopRemote()
+		if s.probe(ctx) == nil {
+			t.Error("traffic bypassed stopped lab server")
+		}
 	}
 }

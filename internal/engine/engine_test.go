@@ -174,10 +174,7 @@ func transfer(t *testing.T, variant string) {
 					t.Error("untrusted CA accepted")
 				}
 			}
-			stop()
-			if spec.probe(ctx) == nil {
-				t.Error("traffic bypassed stopped lab server")
-			}
+			t.Run("duplex", func(t *testing.T) { duplex(t, ctx, spec) })
 			if v, e := Status(dir, true); e != nil || v.Phase != "Disconnecting" {
 				t.Error("disconnect failed", e)
 				cancel()
@@ -191,6 +188,7 @@ func transfer(t *testing.T, variant string) {
 	if e := spec.collision(); e != nil {
 		t.Fatal("listeners left open")
 	}
+	t.Run("reconnect", func(t *testing.T) { reopen(t, ctx, spec, "", stop) })
 }
 
 func TestCoreSchema(t *testing.T) {

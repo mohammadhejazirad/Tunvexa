@@ -55,12 +55,12 @@ for suite, entries in cases.items():
     expected.add(suite)
     for code, label in entries.items():
         name = f"{suite}/{code}"
-        expected.add(name)
+        expected.update((name, name + "/duplex", name + "/reconnect"))
         if code not in {"socks4", "socks4a"}:
             expected.add(name + "/ipv6-origin")
             if code not in {"http", "https"}:
                 expected.add(name + "/udp4")
-        states = [results.get(name + tail, "NOT RUN") for tail in ("", "/udp4", "/ipv6-origin")]
+        states = [results.get(name + tail, "NOT RUN") for tail in ("", "/udp4", "/ipv6-origin", "/duplex", "/reconnect")]
         rows.append(f"| {label} | `{name}` | " + " | ".join(states) + " |")
 
 digest = hashlib.sha256((out / "tunvexa-core").read_bytes()).hexdigest()
@@ -71,8 +71,8 @@ report = [
     "",
     "Generated from Go test events by `make matrix`. For scope and limitations see [the protocol notes](protocol-matrix.md).",
     "",
-    "| Outbound | Subtest | HTTPS to IPv4 | UDP over IPv4 | HTTPS to IPv6 |",
-    "|---|---|---|---|---|",
+    "| Outbound | Subtest | HTTPS to IPv4 | UDP over IPv4 | HTTPS to IPv6 | 32 KiB echo on both paths | Relaunch and repeat |",
+    "|---|---|---|---|---|---|---|",
     *rows, "",
     "## Rejection tests", "",
     *[f"- `{test}` {results.get(test, 'NOT RUN')}" for test in sorted(prohibitions)],
@@ -81,4 +81,4 @@ report = [
 if proc.returncode or expected != set(results) or any(v != "PASS" for v in results.values()):
     sys.exit("Incomplete or failed protocol cases. Inspect protocol-results.md and rerun make integration.")
 print(f"Verified {len(rows)} IPv4, {sum(k.endswith('/udp4') for k in results)} UDP, "
-      f"{sum(k.endswith('/ipv6-origin') for k in results)} IPv6 origin and {len(prohibitions)} rejection cases")
+      f"{sum(k.endswith('/ipv6-origin') for k in results)} IPv6 origin, {len(rows)} duplex, {len(rows)} reconnect and {len(prohibitions)} rejection cases")

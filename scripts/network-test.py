@@ -197,7 +197,7 @@ def openvpn(out, ns, root, start):
             management.sendall(b"hold release\n")
             stream = management.makefile("rb")
             until(lambda: b"ovserver" in check(*ns, "ip", "link"))
-            for reject in (False, True):
+            for reject in (False, False, True):
                 client = start(out / "engine.test", "-test.run=^TestNativeOpenVPN$", stdin=sp.PIPE,
                                env=dict(os.environ, TVX_REJECT=str(int(reject))))
                 config = raw.replace(password, secrets.token_hex(19)) if reject else raw
@@ -242,7 +242,7 @@ def openvpn(out, ns, root, start):
                     (root / flag).unlink(missing_ok=True)
         stop(server)
         path.unlink(missing_ok=True)
-        print("PASS OpenVPN", proto, "mutual TLS, password, HTTPS, UDP, DNS, authentication rejection", flush=True)
+        print("PASS OpenVPN", proto, "mutual TLS, password, HTTPS, UDP, DNS, reconnect and authentication rejection", flush=True)
 
 
 def wireguard(out, ns, root):
