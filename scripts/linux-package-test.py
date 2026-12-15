@@ -20,12 +20,15 @@ def previous(work, out, kind, suffix):
     stage = work / "stage"
     docs = stage / "docs"
     docs.mkdir(parents=True)
+    docs.chmod(0o755)
     for name in ("tunvexa", "tunvexa-core"):
         shutil.copyfile(out / "cross/linux-amd64" / name, stage / name)
         (stage / name).chmod(0o755)
     unit = Path("packaging/linux/systemd/tunvexad.service").read_text()
     (stage / "tunvexad.service").write_text(unit.replace("%h/.local/lib", "/usr/lib"))
     (docs / "NOTICE").write_bytes(Path("NOTICE").read_bytes())
+    (docs / "NOTICE").chmod(0o644)
+    (stage / "tunvexad.service").chmod(0o644)
     prior = work / ("revision-1." + suffix)
     sp.run([out / "nfpm", "package", "--config", "packaging/linux/nfpm.yaml",
             "--packager", kind, "--target", prior], check=True,
@@ -75,6 +78,9 @@ def pacman(work, out, package):
     for candidate, version in ((prior, "0.0.0-1"), (package, "0.0.0-2"), (package, "0.0.0-2")):
         sp.run([*command, "-U", candidate], env=env, check=True)
         assert sp.check_output([*command, "-Q", "tunvexa-internal"], env=env).decode().split()[-1] == version
+        docs = root / "usr/share/doc/tunvexa-internal"
+        assert docs.stat().st_mode & 0o777 == 0o755
+        assert (docs / "NOTICE").stat().st_mode & 0o777 == 0o644
         assert (root / "usr/bin/tunvexa").resolve() == root / "usr/lib/tunvexa/tunvexa"
         sp.run([root / "usr/bin/tunvexa", "engines", "verify"], check=True, env=env)
         assert vault.read_bytes() == saved
