@@ -144,3 +144,27 @@ func TestWorkspaceLinkDoesNotCreateChildren(t *testing.T) {
 		t.Fatal("created a directory via symlink")
 	}
 }
+
+func TestIntent(t *testing.T) {
+	dir := t.TempDir()
+	if e := os.Chmod(dir, 0700); e != nil {
+		t.Fatal(e)
+	}
+	state, err := ReadIntent(dir)
+	if err != nil || state != "stop" {
+		t.Fatal(err, state)
+	}
+	if e := WriteIntent(dir, "allow"); e != nil {
+		t.Fatal(e)
+	}
+	state, err = ReadIntent(dir)
+	if err != nil || state != "allow" {
+		t.Fatal(err, state)
+	}
+	if e := WriteIntent(dir, "stop"); e != nil {
+		t.Fatal(e)
+	}
+	if state, err = ReadIntent(dir); err != nil || state != "stop" {
+		t.Fatal(err, state)
+	}
+}

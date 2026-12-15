@@ -46,14 +46,16 @@ tunvexa [options] [command]
   profiles show ID | profiles test ID [--probe HTTPS_URL]
   profiles batch --group NAME --probe HTTPS_URL
   profiles favorite ID | profiles rename ID --name LABEL
-  profiles delete ID --yes
+  profiles delete ID --yes | profiles delete-all --yes --file REDACTED_BACKUP
+  profiles copy-address ID | profiles copy-share ID --yes
   subs add --name NAME --stdin (--direct | --via-proxy)
       [--group NAME] [--format F] [--interval 24h] [--timeout 15s]
       [--allow-private --yes]
   subs list | subs show ID
   subs refresh ID (--direct | --via-proxy) [--dry-run]
   subs watch ID (--direct | --via-proxy)
-  subs remove ID --yes
+  subs remove ID --yes [--keep-profiles]
+  subs enable ID | subs disable ID
   run --profile ID --mode proxy --probe HTTPS_URL
   connect ID --mode proxy [--dry-run] [--probe HTTPS_URL]
   routing show | connect ID --mode tunnel --dry-run
@@ -64,6 +66,10 @@ tunvexa [options] [command]
   config validate | config backup --file NEW_PATH [--encrypted --yes]
   config restore --file ENCRYPTED_BACKUP --yes   (empty workspace only)
   proxy env --shell bash|zsh|fish|powershell
+  import (--file PATH | --stdin | --clipboard) [--dry-run] [--group NAME]
+  ip [--refresh]
+  migrate --file PATH [--dry-run]
+  settings show | settings set --name KEY --value VALUE
   exec -- COMMAND [ARG...]
 
   --format F                   auto, uri, base64, clash, sing-box or xray
@@ -122,9 +128,9 @@ func (o *options) parse(args []string) error {
 			return invalid
 		}
 		switch name {
-		case "user", "daemon", "auto-reconnect", "check-network", "favorites", "via-proxy", "allow-private", "encrypted", "json", "non-interactive", "no-color", "ascii", "help", "portable", "direct", "stdin", "dry-run", "yes", "watch":
+		case "user", "daemon", "auto-reconnect", "check-network", "favorites", "via-proxy", "allow-private", "encrypted", "json", "non-interactive", "no-color", "ascii", "help", "portable", "direct", "stdin", "dry-run", "yes", "watch", "clipboard", "keep-profiles", "refresh":
 			o.flags[name] = "1"
-		case "engine", "listen", "mixed-port", "auth-file", "theme", "group", "format", "tag", "search", "sort", "interval", "timeout", "name", "data-dir", "passphrase-file", "core", "probe", "profile", "shell", "file", "mode", "socks-port", "http-port":
+		case "engine", "listen", "mixed-port", "auth-file", "theme", "group", "format", "tag", "search", "sort", "interval", "timeout", "name", "value", "data-dir", "passphrase-file", "core", "probe", "profile", "shell", "file", "mode", "socks-port", "http-port":
 			if len(args) == 0 || args[0] == "" || strings.HasPrefix(args[0], "--") {
 				return invalid
 			}
@@ -136,6 +142,14 @@ func (o *options) parse(args []string) error {
 	}
 	if len(o.child) > 0 && !slices.Equal(o.words, []string{"exec"}) {
 		return invalid
+	}
+	switch {
+	case len(o.words) == 1 && o.words[0] == "backup":
+		o.words = []string{"config", "backup"}
+	case len(o.words) == 1 && o.words[0] == "restore":
+		o.words = []string{"config", "restore"}
+	case len(o.words) > 0 && (o.words[0] == "subscriptions" || o.words[0] == "subscription"):
+		o.words[0] = "subs"
 	}
 	if e := o.validate(); e != nil {
 		return e
@@ -410,9 +424,30 @@ func Main(ctx context.Context, args []string) int {
 		return o.output(map[string]bool{"running": st.Daemon}, e)
 	case "reconnect":
 		return o.output(engine.Reconnect(o.Store.Dir))
+	case "import":
+		return o.output(o.importMixed(ctx))
+	case "ip":
+		return o.output(o.publicIP(ctx))
+	case "migrate":
+		return o.output(o.migrateFile())
+	case "settings show", "settings set":
+		if e := o.unlock(); e != nil {
+			return o.output(nil, e)
+		}
+		if cmd == "settings show" {
+			list, e := o.Store.List()
+			return o.output(list.Session, e)
+		}
+		if !o.has("name") || !o.has("value") {
+			return o.output(nil, invalid)
+		}
+		return o.output("Setting saved.", o.Store.SetPref(o.flags["name"], o.flags["value"]))
 	case "status", "disconnect":
 		for {
 			state, e := engine.Status(o.Store.Dir, cmd == "disconnect")
+			if cmd == "disconnect" && e == nil {
+				_ = storage.WriteIntent(o.Store.Dir, "stop")
+			}
 			code := o.output(state, e)
 			if e != nil || !o.has("watch") || cmd != "status" {
 				return code
@@ -460,15 +495,30 @@ func Main(ctx context.Context, args []string) int {
 		if e := o.unlock(); e != nil {
 			return o.output(nil, e)
 		}
+		if !o.has("dry-run") {
+			if e := storage.WriteIntent(o.Store.Dir, "allow"); e != nil {
+				return o.output(nil, e)
+			}
+		}
 		if o.Managed {
-			return o.output(o.StartManaged(id, o.has("auto-reconnect")))
+			st, e := o.StartManaged(id, o.has("auto-reconnect"))
+			if e == nil {
+				_ = o.Store.RememberSuccess(id)
+			}
+			return o.output(st, e)
 		}
 		e := o.Run(ctx, id, o.has("dry-run"), func(st engine.State) {
+			if st.Phase == "Connected" {
+				_ = o.Store.RememberSuccess(id)
+			}
 			// Report failure once, with its typed error and unsuccessful envelope.
 			if st.Phase != "Failed" {
 				o.output(st, nil)
 			}
 		})
+		if ctx.Err() != nil {
+			_ = storage.WriteIntent(o.Store.Dir, "stop")
+		}
 		if e != nil {
 			return o.output(nil, e)
 		}
@@ -501,6 +551,13 @@ func (o *options) manage(ctx context.Context) (any, error) {
 	}
 	if act == "batch" && group == "profiles" && id == "" {
 		return o.TestGroup(ctx, o.flags["group"])
+	}
+	if act == "delete-all" && group == "profiles" && id == "" {
+		if !o.has("yes") || !o.has("file") {
+			return nil, domain.Fail(domain.Permission, "Delete all writes a redacted backup first. Pass --yes and --file.")
+		}
+		n, e := o.Store.DeleteProfiles(o.flags["file"])
+		return fmt.Sprintf("%d profiles removed. Redacted backup created.", n), e
 	}
 	if (act == "list" || act == "import" || act == "add") != (id == "") {
 		return nil, invalid
@@ -585,9 +642,33 @@ func (o *options) manage(ctx context.Context) (any, error) {
 			return o.Store.ImportAs(b, o.has("dry-run"), o.flags["format"], o.flags["group"])
 		case "favorite", "delete", "rename", "tag", "group":
 			return "Profile updated.", o.Store.Edit(id, act, o.flags["name"])
+		case "copy-address":
+			addr, e := o.Store.Address(id)
+			if e != nil {
+				return nil, e
+			}
+			if e = clipboardWrite(ctx, addr); e != nil {
+				return "Clipboard unavailable. " + addr, nil
+			}
+			return "Server address copied.", nil
+		case "copy-share":
+			if !o.has("yes") {
+				return nil, domain.Fail(domain.Permission, "Copying a share link includes credentials. Confirm with --yes.")
+			}
+			return "Share link copied to the clipboard.", o.Store.CopyShare(ctx, id)
 		case "test":
 			if o.has("probe") {
 				result, e := o.Test(ctx, id)
+				status, ms := "Available", 0
+				if e != nil {
+					status = "Unreachable"
+					if domain.Public(e).Code == domain.Timeout {
+						status = "Timeout"
+					}
+				} else {
+					ms = int(result.ProbeMS)
+				}
+				_ = o.Store.RememberTest(id, status, ms)
 				if e != nil {
 					return nil, e
 				}
@@ -630,7 +711,12 @@ func (o *options) manage(ctx context.Context) (any, error) {
 			return o.Store.Subscribe(ctx, o.flags["name"], raw, opts)
 		case "refresh":
 			return o.Store.Refresh(ctx, id, o.has("dry-run"), o.has("via-proxy"))
+		case "enable", "disable":
+			return "Subscription updated.", o.Store.SetSubscription(id, act == "disable")
 		case "remove":
+			if o.has("keep-profiles") {
+				return "Subscription removed. Profiles were kept as local copies.", o.Store.ReleaseSubscription(id)
+			}
 			return "Subscription and associated profiles removed.", o.Store.RemoveSubscription(id)
 		}
 	}

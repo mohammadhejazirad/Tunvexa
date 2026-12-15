@@ -48,7 +48,7 @@ func validate(state *snapshot) error {
 	}
 	for _, r := range state.Records {
 		p := r.Meta
-		if !validLabels(p.Groups) || !validLabels(p.Tags) || p.ID == "" || ids[p.ID] || !sources[p.Source] || !domain.Text(p.ID+p.Label+p.Transport+p.Protocol+r.Override) {
+		if !validLabels(p.Groups) || !validLabels(p.Tags) || p.ID == "" || ids[p.ID] || !sources[p.Source] || !domain.Text(p.ID+p.Label+p.Transport+p.Protocol+r.Override+p.TestStatus) || !knownStatus(p.TestStatus) {
 			return malformed
 		}
 		if r.OC != nil {
@@ -82,4 +82,13 @@ func validate(state *snapshot) error {
 		ids[p.ID] = true
 	}
 	return nil
+}
+
+func knownStatus(s string) bool {
+	switch s {
+	case "", "Available", "Connected", "Unreachable", "Timeout", "Authentication Failed", "DNS Failed", "TLS Error", "Unsupported", "Not Tested":
+		return true
+	default:
+		return false
+	}
 }

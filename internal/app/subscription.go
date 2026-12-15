@@ -96,6 +96,9 @@ func (s Store) Subscribe(ctx context.Context, name, raw string, opts Subscriptio
 }
 
 func (s Store) download(ctx context.Context, src source, dry, viaProxy bool) (Diff, error) {
+	if src.Meta.Disabled {
+		return Diff{}, domain.Fail(domain.Policy, "Subscription is disabled. Enable it before refreshing.")
+	}
 	p := subscriptions.Policy{Format: src.Meta.Format, Timeout: time.Duration(src.Meta.TimeoutSeconds) * time.Second, PrivateIP: src.PrivateIP}
 	if viaProxy {
 		st, err := engine.Status(s.Dir, false)

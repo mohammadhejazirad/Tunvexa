@@ -50,7 +50,7 @@ func TestNavigationInspection(t *testing.T) {
 	if !m.runtime.Ports.Mixed || m.runtime.Ports.HTTP != 10800 {
 		t.Fatal("invalid options applied")
 	}
-	m.Update(tea.MouseClickMsg{X: 5, Y: 5, Button: tea.MouseLeft})
+	m.Update(tea.MouseClickMsg{X: 5, Y: 4, Button: tea.MouseLeft})
 	m.locked = false
 	m.list.Profiles = []domain.Profile{{Label: "First"}, {Label: "Second"}}
 	m.Update(tea.MouseWheelMsg{Button: tea.MouseWheelDown})

@@ -37,11 +37,22 @@ func (f Filter) Profiles(all []domain.Profile) ([]domain.Profile, error) {
 	}
 	switch f.Sort {
 	case "":
-	case "label", "protocol", "updated":
+	case "label", "protocol", "updated", "latency":
 		slices.SortStableFunc(result, func(a, b domain.Profile) int {
 			switch f.Sort {
 			case "updated":
 				return b.Updated.Compare(a.Updated)
+			case "latency":
+				ak, bk := tested(a), tested(b)
+				if ak != bk {
+					if ak {
+						return -1
+					}
+					return 1
+				}
+				if ak && a.LatencyMS != b.LatencyMS {
+					return cmp.Compare(a.LatencyMS, b.LatencyMS)
+				}
 			case "protocol":
 				if c := cmp.Compare(a.Protocol, b.Protocol); c != 0 {
 					return c
@@ -50,9 +61,13 @@ func (f Filter) Profiles(all []domain.Profile) ([]domain.Profile, error) {
 			return cmp.Compare(strings.ToLower(a.Label), strings.ToLower(b.Label))
 		})
 	default:
-		return nil, domain.Fail(domain.Invalid, "Sort by label, protocol or updated.")
+		return nil, domain.Fail(domain.Invalid, "Sort by label, protocol, updated or latency.")
 	}
 	return result, nil
+}
+
+func tested(p domain.Profile) bool {
+	return p.TestStatus != "" && p.TestStatus != "Not Tested"
 }
 
 func (s *snapshot) usable(p domain.Profile) error {

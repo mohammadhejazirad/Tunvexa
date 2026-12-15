@@ -13,14 +13,16 @@ import (
 	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/colorprofile"
 	"tunvexa/internal/app"
+	"tunvexa/internal/clipboard"
 	"tunvexa/internal/domain"
 	"tunvexa/internal/engine"
+	"tunvexa/internal/ipdetect"
 	"tunvexa/internal/profiles"
 	"tunvexa/internal/storage"
 	"tunvexa/internal/ui/wizard"
 )
 
-var pages = []string{"Dashboard", "Profiles", "Subscriptions", "Diagnostics", "Help", "Routing & DNS", "Engine Manager", "Settings", "Logs"}
+var pages = []string{"Dashboard", "Profiles", "Subscriptions", "Diagnostics", "Help", "Routing & DNS", "Engine Manager", "Settings", "Logs", "Import"}
 
 type model struct {
 	navigation
@@ -39,7 +41,9 @@ type model struct {
 	subOptions                     app.SubscriptionOptions
 	matches                        []domain.Profile
 	sort, theme                    string
-	favorites                      bool
+	favorites, fullCols, triedAuto bool
+	picked                         map[string]bool
+	pendingIDs                     []string
 }
 type update struct {
 	list app.List
@@ -193,7 +197,11 @@ func (m *model) submit() tea.Cmd {
 			}
 			defer clear(data)
 			format := map[string]string{".conf": "wireguard", ".ovpn": "openvpn", ".anyconnect": "anyconnect"}[strings.ToLower(filepath.Ext(value))]
-			diff, e := a.Store.ImportAs(data, false, format, "")
+			if format == "" {
+				report, e := a.Store.ImportText(data, false, "Imported Servers")
+				return report.Message(), e
+			}
+			diff, e := a.Store.ImportAs(data, false, format, "Imported Servers")
 			return fmt.Sprintf("%d added, %d duplicates.", diff.Added, diff.Duplicates), e
 		})
 	case filter:
@@ -231,13 +239,80 @@ func (m *model) connect() tea.Cmd {
 	if m.runtime.Managed {
 		retry := m.retry
 		return m.work("Requesting managed connection...", func(_ context.Context, a app.Runtime) (string, error) {
+			if e := storage.WriteIntent(a.Store.Dir, "allow"); e != nil {
+				return "", e
+			}
 			_, e := a.StartManaged(id, retry)
+			if e == nil {
+				_ = a.Store.RememberSuccess(id)
+			}
 			return "Daemon accepted the request. Check session status.", e
 		})
 	}
 	m.session = true
 	return m.work("Starting proxy...", func(ctx context.Context, r app.Runtime) (string, error) {
-		return "Session ended.", r.Run(ctx, id, false, func(engine.State) {})
+		if e := storage.WriteIntent(r.Store.Dir, "allow"); e != nil {
+			return "", e
+		}
+		err := r.Run(ctx, id, false, func(st engine.State) {
+			if st.Phase == "Connected" {
+				_ = r.Store.RememberSuccess(id)
+			}
+		})
+		if ctx.Err() != nil {
+			_ = storage.WriteIntent(r.Store.Dir, "stop")
+		}
+		return "Session ended.", err
+	})
+}
+
+func (m *model) maybeAuto() tea.Cmd {
+	if m.triedAuto || m.locked || m.runtime.Probe == "" || m.state.Phase != "Disconnected" {
+		return nil
+	}
+	if m.list.Session.Intent != "allow" || (!m.list.Session.AutoConnect && !m.list.Session.RestoreLast) || m.list.Session.LastOK == "" {
+		return nil
+	}
+	m.triedAuto = true
+	for i, p := range m.list.Profiles {
+		if p.ID == m.list.Session.LastOK {
+			m.page = 1
+			m.row = i
+			m.matches = nil
+			return m.connect()
+		}
+	}
+	return nil
+}
+
+func (m *model) refreshIP() tea.Cmd {
+	host, port, ascii := m.state.Ports.Host(), m.state.Ports.SOCKS, m.ascii
+	return m.work("Checking public IP through the proxy...", func(ctx context.Context, a app.Runtime) (string, error) {
+		cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+		defer cancel()
+		report, _ := ipdetect.ThroughProxy(cctx, host, port)
+		summary := report.Summary
+		if report.CountryCode != "" {
+			summary = strings.TrimSpace(ipdetect.Label(report.CountryCode, report.Country, ascii) + " " + report.IPv4 + " " + report.IPv6)
+		}
+		if !domain.Text(summary) || len(summary) == 0 || len(summary) > 180 {
+			summary = "Public IP: Verification unavailable"
+		}
+		_ = a.Store.RememberEgress(summary)
+		return summary, nil
+	})
+}
+
+func (m *model) clipboardImport() tea.Cmd {
+	m.page = 9
+	return m.work("Reading clipboard...", func(ctx context.Context, a app.Runtime) (string, error) {
+		b, e := clipboard.Read(ctx)
+		if e != nil {
+			return "", e
+		}
+		defer clear(b)
+		report, e := a.Store.ImportText(b, false, "Imported Servers")
+		return report.Message(), e
 	})
 }
 
@@ -256,8 +331,17 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case tea.MouseClickMsg:
-		if m.mouse && m.field == "" && v.Button == tea.MouseLeft && m.w >= 100 && m.h >= 28 && v.X >= 1 && v.X <= 25 && v.Y >= 3 && (v.Y-3)%2 == 0 && (v.Y-3)/2 < len(pages) {
-			return m, m.navigate((v.Y - 3) / 2)
+		if m.mouse && m.field == "" && v.Button == tea.MouseLeft && m.w >= 100 && m.h >= 28 && v.X >= 1 && v.X <= 25 && v.Y >= 3 {
+			index := v.Y - 3
+			if len(pages) <= 8 {
+				if index%2 != 0 {
+					return m, nil
+				}
+				index /= 2
+			}
+			if index < len(pages) {
+				return m, m.navigate(index)
+			}
 		}
 		return m, nil
 	case tea.MouseWheelMsg:
@@ -295,6 +379,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.list = v.list
 			m.applyFilter()
 			m.locked = false
+			if cmd := m.maybeAuto(); cmd != nil {
+				return m, cmd
+			}
 			if m.selected() == "" {
 				m.row = 0
 			}
@@ -303,6 +390,36 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	k, ok := msg.(tea.KeyPressMsg)
 	if m.field != "" {
+		if ok && m.field == exitPrompt {
+			switch k.String() {
+			case "enter", "1":
+				if m.session {
+					m.quitting = true
+					if m.cancel != nil {
+						m.cancel()
+					}
+					return m, nil
+				}
+				return m, tea.Quit
+			case "2":
+				m.quitting = true
+				if m.session {
+					if m.cancel != nil {
+						m.cancel()
+					}
+					return m, nil
+				}
+				return m, m.work("Disconnecting...", func(_ context.Context, a app.Runtime) (string, error) {
+					_, e := engine.Status(a.Store.Dir, true)
+					_ = storage.WriteIntent(a.Store.Dir, "stop")
+					return "Disconnected.", e
+				})
+			case "esc", "3", "ctrl+c":
+				m.field = ""
+				return m, nil
+			}
+			return m, nil
+		}
 		if ok {
 			switch k.String() {
 			case "esc", "ctrl+c":
@@ -324,6 +441,10 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	}
 	key := k.String()
+	if key == "q" && (m.session || m.state.Daemon && m.state.Phase == "Connected") {
+		m.field = exitPrompt
+		return m, nil
+	}
 	if key == "q" || key == "ctrl+c" {
 		if m.cancel != nil {
 			m.quitting = key == "q"
@@ -415,6 +536,52 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			step = -1
 		}
 		m.row = (m.row + step + n) % n
+	case " ":
+		if m.page != 1 || m.locked {
+			return m, nil
+		}
+		id := m.selected()
+		if id == "" {
+			return m, nil
+		}
+		if m.picked == nil {
+			m.picked = map[string]bool{}
+		}
+		if m.picked[id] {
+			delete(m.picked, id)
+		} else {
+			m.picked[id] = true
+		}
+		return m, nil
+	case "ctrl+a":
+		if m.page != 1 || m.locked {
+			return m, nil
+		}
+		m.picked = map[string]bool{}
+		for _, p := range m.items() {
+			m.picked[p.ID] = true
+		}
+		return m, nil
+	case "o":
+		if m.page == 1 {
+			m.fullCols = !m.fullCols
+		}
+		return m, nil
+	case "delete":
+		if m.page != 1 || m.locked || len(m.picked) == 0 {
+			return m, nil
+		}
+		for id := range m.picked {
+			if id == m.state.ID && (m.state.Phase == "Connected" || m.state.Phase == "Validating" || m.state.Phase == "Reconnecting") {
+				m.notice = "Disconnect the active profile before deleting it."
+				return m, nil
+			}
+		}
+		m.pendingIDs = m.pendingIDs[:0]
+		for id := range m.picked {
+			m.pendingIDs = append(m.pendingIDs, id)
+		}
+		return m, m.ask(removeSelected)
 	case "d", "enter", "u", "/", "c", "i", "a", "r", "f", "p", "n", "x", "y", "b", "g", "*", "s", "v":
 		if m.cancel != nil {
 			m.notice = "Stop the foreground session before editing."
@@ -434,6 +601,16 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if key == "i" {
 			return m, m.ask(importFile)
 		}
+		if key == "v" && m.page == 9 {
+			return m, m.clipboardImport()
+		}
+		if key == "g" && m.page == 0 && m.state.Phase == "Connected" {
+			if m.state.Ports.Authenticated {
+				m.notice = "IP checks do not support an authenticated local proxy."
+				return m, nil
+			}
+			return m, m.refreshIP()
+		}
 		if key == "/" {
 			m.page = 1
 			return m, m.ask(filter)
@@ -441,6 +618,9 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if key == "c" && m.page == 0 && m.runtime.Managed && m.state.Daemon && m.state.Phase == "Connected" {
 			return m, m.work("Disconnecting...", func(_ context.Context, a app.Runtime) (string, error) {
 				_, e := engine.Status(a.Store.Dir, true)
+				if e == nil {
+					_ = storage.WriteIntent(a.Store.Dir, "stop")
+				}
 				return "Disconnect requested.", e
 			})
 		}

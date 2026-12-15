@@ -32,15 +32,42 @@ type source struct {
 	Meta                           domain.Subscription
 	URL, ETag, Modified, PrivateIP string
 }
+type workspace struct {
+	ActiveID    string `json:"active_id,omitempty"`
+	LastOK      string `json:"last_ok,omitempty"`
+	AutoConnect bool   `json:"auto_connect,omitempty"`
+	RestoreLast bool   `json:"restore_last,omitempty"`
+	Theme       string `json:"theme,omitempty"`
+	Columns     string `json:"columns,omitempty"`
+	Egress      string `json:"egress,omitempty"`
+}
 type snapshot struct {
-	Schema  int
-	Key     []byte
-	Records []record
-	Sources []source
+	Schema    int
+	Key       []byte
+	Records   []record
+	Sources   []source
+	Workspace workspace `json:"workspace,omitempty"`
+}
+type Endpoint struct {
+	ID     string `json:"id"`
+	Server string `json:"server,omitempty"`
+	Port   uint16 `json:"port,omitempty"`
+}
+type SessionInfo struct {
+	ActiveID    string `json:"active_profile,omitempty"`
+	LastOK      string `json:"last_success,omitempty"`
+	AutoConnect bool   `json:"auto_connect"`
+	RestoreLast bool   `json:"restore_last"`
+	Theme       string `json:"theme,omitempty"`
+	Columns     string `json:"columns,omitempty"`
+	Egress      string `json:"egress,omitempty"`
+	Intent      string `json:"connection_intent"`
 }
 type List struct {
 	Profiles      []domain.Profile      `json:"profiles"`
 	Subscriptions []domain.Subscription `json:"subscriptions"`
+	Endpoints     []Endpoint            `json:"endpoints,omitempty"`
+	Session       SessionInfo           `json:"session"`
 }
 type Diff struct {
 	SourceID   string    `json:"source_id,omitempty"`
@@ -71,18 +98,56 @@ func (s Store) transaction(save bool, action func(*snapshot) error) error {
 	})
 }
 func (s Store) List() (list List, err error) {
-	list = List{[]domain.Profile{}, []domain.Subscription{}}
+	list = List{Profiles: []domain.Profile{}, Subscriptions: []domain.Subscription{}}
 	err = s.transaction(false, func(state *snapshot) error {
+		counts := map[string][3]int{}
 		for _, r := range state.Records {
 			list.Profiles = append(list.Profiles, r.Meta)
+			list.Endpoints = append(list.Endpoints, endpointOf(r))
+			if r.Meta.Source == "" {
+				continue
+			}
+			c := counts[r.Meta.Source]
+			c[0]++
+			switch {
+			case r.Meta.Stale || failedStatus(r.Meta.TestStatus):
+				c[2]++
+			case r.Meta.TestStatus == "Available" || r.Meta.TestStatus == "Connected":
+				c[1]++
+			}
+			counts[r.Meta.Source] = c
 		}
 		for _, r := range state.Sources {
 			r.defaults()
+			c := counts[r.Meta.ID]
+			r.Meta.ProfileCount, r.Meta.WorkingCount, r.Meta.FailedCount = c[0], c[1], c[2]
 			list.Subscriptions = append(list.Subscriptions, r.Meta)
+		}
+		list.Session = SessionInfo{
+			ActiveID: state.Workspace.ActiveID, LastOK: state.Workspace.LastOK,
+			AutoConnect: state.Workspace.AutoConnect, RestoreLast: state.Workspace.RestoreLast,
+			Theme: state.Workspace.Theme, Columns: state.Workspace.Columns, Egress: state.Workspace.Egress,
 		}
 		return nil
 	})
+	if err != nil {
+		return list, err
+	}
+	intent, e := storage.ReadIntent(s.Dir)
+	if e != nil {
+		intent = "stop"
+	}
+	list.Session.Intent = intent
 	return
+}
+
+func failedStatus(s string) bool {
+	switch s {
+	case "Unreachable", "Timeout", "Authentication Failed", "DNS Failed", "TLS Error":
+		return true
+	default:
+		return false
+	}
 }
 func (s Store) Resolve(id string) (out profiles.Outbound, err error) {
 	err = s.transaction(false, func(state *snapshot) error {
@@ -140,6 +205,12 @@ func (s Store) Edit(id, action, value string) error {
 				r.Meta.Groups = []string{value}
 			case "delete":
 				state.Records = append(state.Records[:i], state.Records[i+1:]...)
+				if state.Workspace.ActiveID == id {
+					state.Workspace.ActiveID = ""
+				}
+				if state.Workspace.LastOK == id {
+					state.Workspace.LastOK = ""
+				}
 				return nil
 			default:
 				return domain.Fail(domain.Invalid, "Unknown edit.")

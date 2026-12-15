@@ -77,7 +77,10 @@ func (m *model) menu(w, h int) []string {
 		if i == m.page {
 			name = m.paint(fit(">"+name[1:], w-4), mint, "#163F42", true)
 		}
-		rows = append(rows, name, "")
+		rows = append(rows, name)
+		if len(pages) <= 8 {
+			rows = append(rows, "")
+		}
 	}
 
 	for len(rows) < h-5 {
@@ -94,6 +97,13 @@ func (m *model) menu(w, h int) []string {
 func (m *model) content(w, h int) []string {
 	var rows []string
 	title := strings.ToUpper(pages[m.page])
+	if m.field == exitPrompt {
+		rows := []string{"Enter  Exit interface and keep the background connection", "2  Disconnect and exit", "Esc  Cancel"}
+		if m.session {
+			rows = []string{"Foreground session stops when this screen closes.", "Install the background service to stay connected.", "Enter  Disconnect and exit", "Esc  Cancel"}
+		}
+		return m.panel("EXIT", rows, w, h)
+	}
 	if m.field != "" {
 		view := m.input.View()
 		if m.mono || m.theme == "native" {
@@ -152,6 +162,11 @@ func (m *model) content(w, h int) []string {
 				}
 			}
 			rows = append(rows, fmt.Sprintf("Dual HTTPS check  %d ms   %s UTC", m.state.ProbeMS, m.state.Verified.Format("15:04:05")))
+			egress := m.list.Session.Egress
+			if egress == "" {
+				egress = "Public IP: Not tested   g Refresh through proxy"
+			}
+			rows = append(rows, egress)
 			if !m.state.ConnectedAt.IsZero() {
 				name := "sing-box " + engine.Version
 				if m.state.Xray {
@@ -226,17 +241,28 @@ func (m *model) content(w, h int) []string {
 			}
 			rows = append(rows, fmt.Sprintf("%d entries    s Sort / %s     * Favorites", len(entries), order),
 				"a URI   i File   / Search   f Star   n Rename   v Test",
-				"g Group   b Tag   y Clone   x Delete   Enter Connect")
+				"Space Select   Ctrl+A All   Delete   o Columns   Enter Connect")
 			for i := start; i < min(start+count, len(entries)); i++ {
 				p := entries[i]
 				flag := " "
-				if p.Favorite {
+				if m.picked[p.ID] {
+					flag = "+"
+				} else if p.Favorite {
 					flag = "*"
 				}
 				if p.Stale {
 					flag = "!"
 				}
 				s := fmt.Sprintf(" %s  %-12s  %s", flag, strings.ToUpper(p.Protocol), m.plain(p.Label))
+				if m.fullCols {
+					lat := "not tested"
+					if p.LatencyMS > 0 {
+						lat = fmt.Sprintf("%d ms", p.LatencyMS)
+					} else if p.TestStatus != "" {
+						lat = p.TestStatus
+					}
+					s = fmt.Sprintf(" %s %-5s %-4s %s %s %s", flag, strings.ToUpper(p.Protocol), p.Transport, m.endpoint(p.ID), lat, m.plain(p.Label))
+				}
 				if len(p.Groups) > 0 {
 					s += "  / " + m.plain(strings.Join(p.Groups, ", "))
 				}
@@ -283,6 +309,8 @@ func (m *model) content(w, h int) []string {
 		rows = m.console(h)
 	case 3:
 		rows = []string{"Local diagnostics and portable setup", "", "Check platform, core integrity and TUN device.", "No gateway or public IP requests.", "", "Enter  Open doctor"}
+	case 9:
+		rows = []string{"Import from Clipboard          v", "Paste links manually           a on Profiles", "Import from TXT file           i", "OpenVPN .ovpn, WireGuard .conf, AnyConnect", "Preview counts invalid lines without storing them.", "Subscriptions found in a file are not fetched.", "v2rayN guiNConfig.json: tunvexa migrate --file"}
 	case 4:
 		rows = []string{
 			"Tab / Shift+Tab   Switch pages    j/k Move",
@@ -291,12 +319,21 @@ func (m *model) content(w, h int) []string {
 			"c  Select or stop a local proxy   d Doctor",
 			"2  Profiles        a Add URI      v Test",
 			"3  Subscriptions   a Direct       p Via proxy",
-			"Esc  Back or cancel    q Quit and stop local session",
+			"Esc  Back or cancel    q Exit    10 Import",
 			"Ctrl+P Commands    6 Routes    7 Engines    8 Settings",
 			"Use an HTTPS probe you control. No telemetry.",
 		}
 	}
 	return m.panel(title, rows, w, h)
+}
+
+func (m *model) endpoint(id string) string {
+	for _, ep := range m.list.Endpoints {
+		if ep.ID == id && ep.Server != "" && ep.Port != 0 {
+			return ep.Server + ":" + fmt.Sprintf("%d", ep.Port)
+		}
+	}
+	return "—"
 }
 
 func (m *model) View() tea.View {

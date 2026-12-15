@@ -110,3 +110,24 @@ Use `profiles import --format anyconnect --file "$config"` with a private JSON o
 ## Installation, engine checks and planning
 
 See [user installation](installation.md) for install, repair and uninstall and [engine management](engine-management.md) for the optional Xray import, verification and removal commands. Each mutating installer command requires --user and --yes. Use --dry-run to inspect first. `routing show --json` inspects management and platform conditions. `connect --profile "$id" --mode tunnel --dry-run` also checks the selected profile. Neither command starts an engine or changes host networking.
+
+## Import, migration, settings and IP
+
+`subscriptions` is an alias of `subs`. `backup` and `restore` are aliases of `config backup` and `config restore`.
+
+```sh
+tunvexa import --file "$links" [--dry-run] [--group NAME]
+tunvexa import --stdin
+tunvexa import --clipboard
+tunvexa migrate --file "$guiNConfig" [--dry-run]
+tunvexa profiles delete-all --yes --file "$redacted"
+tunvexa profiles copy-address "$id"
+tunvexa profiles copy-share "$id" --yes
+tunvexa subs remove "$id" --yes --keep-profiles
+tunvexa subs disable "$id"
+tunvexa settings show
+tunvexa settings set --name auto-connect --value on
+tunvexa ip [--refresh]
+```
+
+`import` stores valid profiles and does not fetch bare HTTPS URLs. `ip` sends a request only through a connected loopback SOCKS port. `profiles list --sort` accepts `label`, `protocol`, `updated` and `latency`. Details are in [import and export](import-export.md), [migration](migration-from-v2rayn.md) and [IP detection](ip-detection.md).

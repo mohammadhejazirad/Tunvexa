@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"time"
 
 	tea "charm.land/bubbletea/v2"
@@ -12,19 +13,22 @@ import (
 )
 
 const (
-	manualURI     = "Profile URI (hidden)"
-	newLabel      = "New label"
-	newTag        = "Tag to add or remove"
-	newGroup      = "Replace local group with"
-	cloneLabel    = "Label for independent local copy"
-	removeProfile = "Type DELETE to remove this profile"
-	removeSource  = "Type DELETE to remove source and all its profiles"
-	subGroup      = "Group (optional)"
-	subFormat     = "Format (auto, uri, base64, clash, sing-box, xray)"
-	subInterval   = "Refresh interval for subs watch (default 24h)"
-	subTimeout    = "HTTPS timeout (default 15s)"
-	proxyURL      = "HTTPS URL via verified proxy (local DNS check)"
-	testProbe     = "HTTPS probe for a brief connection test"
+	manualURI      = "Profile URI (hidden)"
+	newLabel       = "New label"
+	newTag         = "Tag to add or remove"
+	newGroup       = "Replace local group with"
+	cloneLabel     = "Label for independent local copy"
+	removeProfile  = "Type DELETE to remove this profile"
+	removeSource   = "Type DELETE to remove profiles, or KEEP to detach them"
+	exitPrompt     = "Exit"
+	deleteAll      = "Type DELETE to remove every profile"
+	removeSelected = "Type DELETE to remove the selected profiles"
+	subGroup       = "Group (optional)"
+	subFormat      = "Format (auto, uri, base64, clash, sing-box, xray)"
+	subInterval    = "Refresh interval for subs watch (default 24h)"
+	subTimeout     = "HTTPS timeout (default 15s)"
+	proxyURL       = "HTTPS URL via verified proxy (local DNS check)"
+	testProbe      = "HTTPS probe for a brief connection test"
 )
 
 func (m *model) form(label, value string) tea.Cmd {
@@ -38,8 +42,8 @@ func (m *model) form(label, value string) tea.Cmd {
 		return m.work("Validating profile...", func(_ context.Context, a app.Runtime) (string, error) {
 			data := []byte(value)
 			defer clear(data)
-			diff, e := a.Store.ImportAs(data, false, "uri", "")
-			return fmt.Sprintf("%d added, %d duplicates.", diff.Added, diff.Duplicates), e
+			report, e := a.Store.ImportText(data, false, "Imported Servers")
+			return report.Message(), e
 		})
 	case newLabel, newTag, newGroup:
 		action := map[string]string{newLabel: "rename", newTag: "tag", newGroup: "group"}[label]
@@ -51,7 +55,12 @@ func (m *model) form(label, value string) tea.Cmd {
 			_, e := a.Store.Clone(id, value)
 			return "Independent local profile created.", e
 		})
-	case removeProfile, removeSource:
+	case removeProfile, removeSource, deleteAll, removeSelected:
+		if label == removeSource && value == "KEEP" {
+			return m.work("Detaching...", func(_ context.Context, a app.Runtime) (string, error) {
+				return "Subscription removed. Profiles were kept as local copies.", a.Store.ReleaseSubscription(id)
+			})
+		}
 		if value != "DELETE" {
 			m.notice = "Removal canceled."
 			return nil
@@ -59,6 +68,16 @@ func (m *model) form(label, value string) tea.Cmd {
 		return m.work("Removing...", func(_ context.Context, a app.Runtime) (string, error) {
 			if label == removeSource {
 				return "Source and associated profiles removed.", a.Store.RemoveSubscription(id)
+			}
+			if label == removeSelected {
+				ids := append([]string(nil), m.pendingIDs...)
+				e := a.Store.DeleteIDs(ids)
+				return "Selected profiles removed.", e
+			}
+			if label == deleteAll {
+				path := filepath.Join(a.Store.Dir, "redacted-"+time.Now().UTC().Format("20060102T150405Z")+".json")
+				n, e := a.Store.DeleteProfiles(path)
+				return fmt.Sprintf("%d profiles removed. Redacted backup written in the data directory.", n), e
 			}
 			return "Profile removed.", a.Store.Edit(id, "delete", "")
 		})

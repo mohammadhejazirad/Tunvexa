@@ -134,7 +134,7 @@ func (m *model) setPorts(value string) {
 
 func (m *model) palette() []string {
 	var items []string
-	for _, label := range append(append([]string(nil), pages...), "Open Doctor and installation", "Search profiles", "Quick connect") {
+	for _, label := range append(append([]string(nil), pages...), "Open Doctor and installation", "Search profiles", "Quick connect", "Import from Clipboard", "Delete all profiles") {
 		if strings.Contains(strings.ToLower(label), strings.ToLower(m.input.Value())) {
 			items = append(items, label)
 		}
@@ -156,6 +156,18 @@ func (m *model) chooseCommand() tea.Cmd {
 		if choice == page {
 			return m.navigate(i)
 		}
+	}
+	if choice == "Delete all profiles" {
+		if m.locked {
+			return m.ask(unlock)
+		}
+		return m.ask(deleteAll)
+	}
+	if choice == "Import from Clipboard" {
+		if m.locked {
+			return m.ask(unlock)
+		}
+		return m.clipboardImport()
 	}
 	if choice == "Open Doctor and installation" {
 		if m.cancel != nil {

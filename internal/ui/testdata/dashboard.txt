@@ -2,22 +2,22 @@
 
  +- WORKSPACE -----------+ +- SESSION ------------------------------------------------------------+
  | > 01   Dashboard      | | DISCONNECTED   /   PROXY MODE                                        |
- |                       | |                                                                      |
- |   02   Profiles       | | Welcome to Tunvexa.                                                  |
- |                       | | Press u to create or unlock your vault.                              |
- |   03   Subscriptions  | |                                                                      |
- |                       | +----------------------------------------------------------------------+
- |   04   Diagnostics    | +- CONFIGURED PORTS --------------+ +- SCOPE --------------------------+
- |                       | | SOCKS5    127.0.0.1:10808       | | No route or DNS changes.         |
- |   05   Help           | | HTTP      127.0.0.1:10809       | | Apps must use the proxy.         |
- |                       | |                                 | |                                  |
- |   06   Routing & DNS  | +---------------------------------+ +----------------------------------+
+ |   02   Profiles       | |                                                                      |
+ |   03   Subscriptions  | | Welcome to Tunvexa.                                                  |
+ |   04   Diagnostics    | | Press u to create or unlock your vault.                              |
+ |   05   Help           | |                                                                      |
+ |   06   Routing & DNS  | +----------------------------------------------------------------------+
+ |   07   Engine Manager | +- CONFIGURED PORTS --------------+ +- SCOPE --------------------------+
+ |   08   Settings       | | SOCKS5    127.0.0.1:10808       | | No route or DNS changes.         |
+ |   09   Logs           | | HTTP      127.0.0.1:10809       | | Apps must use the proxy.         |
+ |   10   Import         | |                                 | |                                  |
+ |                       | +---------------------------------+ +----------------------------------+
  |                       | +- QUICK ACTIONS ------------------------------------------------------+
- |   07   Engine Manager | | u Create or unlock vault      d Local checks and setup               |
+ |                       | | u Create or unlock vault      d Local checks and setup               |
  |                       | | ? Keyboard help                                                      |
- |   08   Settings       | |                                                                      |
  |                       | |                                                                      |
- |   09   Logs           | |                                                                      |
+ |                       | |                                                                      |
+ |                       | |                                                                      |
  |                       | |                                                                      |
  | Vault locked          | |                                                                      |
  | Local workspace       | |                                                                      |

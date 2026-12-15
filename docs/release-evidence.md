@@ -54,3 +54,7 @@ A previous KVM group run lacked a verification timestamp. The original assertion
 An Alpine test boot failed during initramfs unpacking. The shared test executable also proved dynamically linked on that run. The Alpine target now builds a dedicated static executable and uses a 1,536 MiB guest. Both the direct retest and a fresh make target passed. The original unpacking failure has no isolated single-cause diagnosis.
 
 The [Linux watchdog](network-recovery.md) ran only in controlled guest and namespace environments. No host routing, DNS, firewall, startup or power setting changed. Live tunnel activation is blocked in the user application. Privileged installation and authorization, broader protocol interoperability, protected recovery, MFA, full UI, system proxy, signed updates, native targets, security review, long-term behavior, approval and protected release automation remain open. See [all acceptance items](test-plan.md).
+
+## Later workspace increment
+
+A following local change added mixed import, a read-only v2rayN 7.25.6 JSON reader, loopback-only IP checks, vault preferences, and an exit prompt that can leave a daemon connected. On this Ubuntu host, `go test` passed for `internal/ingest`, `internal/ipdetect`, `internal/migrate`, `internal/app`, `internal/ui`, `internal/cli`, `internal/profiles`, and `internal/storage`. No new package hash, RSS sample, live egress lookup, SSH logout trial, or 24-hour run was recorded for that change. Production remains blocked. The parity table is `docs/v2rayn-feature-parity.md`.

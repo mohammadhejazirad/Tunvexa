@@ -10,6 +10,8 @@ Tunvexa is an internal Go development build for an unprivileged foreground or da
 
 [Keyboard guide](docs/ui-design.md) · [Subscription settings](docs/subscriptions.md) · [Operating over SSH](docs/server.md)
 
+Import, migration, the background service, and public-IP checks are documented in [feature parity](docs/v2rayn-feature-parity.md), [import](docs/import-export.md), [v2rayN migration](docs/migration-from-v2rayn.md), [background service](docs/background-service.md), and [IP detection](docs/ip-detection.md). Those commands are part of this development tree. They do not make the build a production release.
+
 ## Build from a trusted checkout
 
 Use a private working environment, a current Go toolchain with Go 1.27.5 available, GNU Make and a POSIX shell. Building from source needs access to pinned modules or a populated trusted module cache. The compiled development pair does not download components at startup. No administrator access is required.
