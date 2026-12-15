@@ -19,10 +19,15 @@ import (
 
 // A loopback-only RFC 1928 client exercises the worker's UDP relay. The
 // application itself delegates all proxy protocols to the pinned library.
-func udpRoundTrip(t *testing.T, port int) {
+func udpRoundTrip(t *testing.T, port int, ipv6 bool) {
 	t.Helper()
 	local := net.IPv4(127, 0, 0, 1)
-	destination, e := net.ListenUDP("udp4", &net.UDPAddr{IP: local})
+	network, origin, header := "udp4", local, []byte{0, 0, 0, 1, 127, 0, 0, 1}
+	if ipv6 {
+		network, origin = "udp6", net.IPv6loopback
+		header = append([]byte{0, 0, 0, 4}, origin.To16()...)
+	}
+	destination, e := net.ListenUDP(network, &net.UDPAddr{IP: origin})
 	if e != nil {
 		t.Fatal(e)
 	}
@@ -57,7 +62,7 @@ func udpRoundTrip(t *testing.T, port int) {
 	relay.SetDeadline(deadline)
 	payload := make([]byte, 1024)
 	rand.Read(payload)
-	packet := binary.BigEndian.AppendUint16([]byte{0, 0, 0, 1, 127, 0, 0, 1}, uint16(destination.LocalAddr().(*net.UDPAddr).Port))
+	packet := binary.BigEndian.AppendUint16(header, uint16(destination.LocalAddr().(*net.UDPAddr).Port))
 	packet = append(packet, payload...)
 	if _, e = relay.Write(packet); e != nil {
 		t.Fatal(e)

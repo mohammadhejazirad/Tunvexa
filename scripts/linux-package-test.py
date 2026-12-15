@@ -198,9 +198,11 @@ if grep -E 'SKIP|FAIL' /results; then exit 1; fi
 test "$(grep -c '/reconnect (' /results)" = 26
 test "$(grep -c '/duplex (' /results)" = 26
 test "$(grep -c '/udp4 (' /results)" = 22
+test "$(grep -c '/udp6 (' /results)" = 22
+test "$(grep -c '/remote-name (' /results)" = 25
 test "$(grep -c '/ipv6-origin (' /results)" = 24
 grep -E 'TestTLSLab/.*(wrong-host|wrong-password|wrong-key).*[(]' /results
-echo 'PASS Alpine 26 duplex, 26 reconnect, 22 UDP and 24 IPv6 origin cases'
+echo 'PASS Alpine 26 duplex, 26 reconnect, 22 UDP per family, 25 remote name and 24 IPv6 origin cases'
 if [ -d /rc-packages ]; then
     apk --no-network verify /rc-packages/*.apk
     apk --no-network --no-progress add /rc-packages/*.apk

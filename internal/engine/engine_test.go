@@ -6,7 +6,6 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/json"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -133,7 +132,10 @@ func transfer(t *testing.T, variant string) {
 			in["transport"] = out.Transport
 		}
 	}
-	cfg, _ := json.Marshal(map[string]any{"inbounds": []any{in}, "outbounds": []any{map[string]string{"type": "direct"}}})
+	cfg, err := peerConfig(in)
+	if err != nil {
+		t.Fatal(err)
+	}
 	labCtx, stop := context.WithCancel(ctx)
 	defer stop()
 	cmd := command(labCtx, server, "run")
@@ -156,7 +158,8 @@ func transfer(t *testing.T, variant string) {
 			}
 			if variant != "socks4" && variant != "socks4a" {
 				if variant != "http" {
-					t.Run("udp4", func(t *testing.T) { udpRoundTrip(t, spec.Ports.SOCKS) })
+					t.Run("udp4", func(t *testing.T) { udpRoundTrip(t, spec.Ports.SOCKS, false) })
+					t.Run("udp6", func(t *testing.T) { udpRoundTrip(t, spec.Ports.SOCKS, true) })
 				}
 				t.Run("ipv6-origin", func(t *testing.T) { ipv6Destination(t, ctx, spec) })
 			}
@@ -171,6 +174,9 @@ func transfer(t *testing.T, variant string) {
 				if bad.probe(ctx) == nil {
 					t.Error("untrusted CA accepted")
 				}
+			}
+			if variant != "socks4" {
+				t.Run("remote-name", func(t *testing.T) { remoteDestination(t, ctx, spec) })
 			}
 			t.Run("duplex", func(t *testing.T) { duplex(t, ctx, spec) })
 			if v, e := Status(dir, true); e != nil || v.Phase != "Disconnecting" {

@@ -7,7 +7,6 @@ import (
 	"crypto/rand"
 	"crypto/x509"
 	"encoding/base64"
-	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"io"
@@ -129,7 +128,7 @@ func TestTLSLab(t *testing.T) {
 					query += "&flow=" + user["flow"]
 				}
 			}
-			config, e := json.Marshal(map[string]any{"inbounds": []any{in}, "outbounds": []any{map[string]string{"type": "direct"}}})
+			config, e := peerConfig(in)
 			if e != nil {
 				t.Fatal(e)
 			}
@@ -186,9 +185,11 @@ func TestTLSLab(t *testing.T) {
 				t.Fatal("expected two HTTPS requests", delta, e)
 			} else {
 				if protocol != "http" {
-					t.Run("udp4", func(t *testing.T) { udpRoundTrip(t, spec.Ports.SOCKS) })
+					t.Run("udp4", func(t *testing.T) { udpRoundTrip(t, spec.Ports.SOCKS, false) })
+					t.Run("udp6", func(t *testing.T) { udpRoundTrip(t, spec.Ports.SOCKS, true) })
 				}
 				t.Run("ipv6-origin", func(t *testing.T) { ipv6Destination(t, ctx, spec) })
+				t.Run("remote-name", func(t *testing.T) { remoteDestination(t, ctx, spec) })
 				t.Run("duplex", func(t *testing.T) { duplex(t, ctx, spec) })
 				closeWorker()
 				t.Run("reconnect", func(t *testing.T) { reopen(t, ctx, spec, ca, nil) })

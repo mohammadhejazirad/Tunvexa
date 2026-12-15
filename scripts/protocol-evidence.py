@@ -56,11 +56,14 @@ for suite, entries in cases.items():
     for code, label in entries.items():
         name = f"{suite}/{code}"
         expected.update((name, name + "/duplex", name + "/reconnect"))
+        if code != "socks4":
+            expected.add(name + "/remote-name")
         if code not in {"socks4", "socks4a"}:
             expected.add(name + "/ipv6-origin")
             if code not in {"http", "https"}:
-                expected.add(name + "/udp4")
-        states = [results.get(name + tail, "NOT RUN") for tail in ("", "/udp4", "/ipv6-origin", "/duplex", "/reconnect")]
+                expected.update((name + "/udp4", name + "/udp6"))
+        states = [results.get(name + tail, "NOT RUN") for tail in
+                  ("", "/udp4", "/udp6", "/ipv6-origin", "/remote-name", "/duplex", "/reconnect")]
         rows.append(f"| {label} | `{name}` | " + " | ".join(states) + " |")
 
 digest = hashlib.sha256((out / "tunvexa-core").read_bytes()).hexdigest()
@@ -74,8 +77,10 @@ report = [
     "",
     "Generated from Go test events by `make matrix`. For scope and limitations see [the protocol notes](protocol-matrix.md).",
     "",
-    "| Outbound | Subtest | HTTPS to IPv4 | UDP over IPv4 | HTTPS to IPv6 | 32 KiB echo on both paths | Relaunch and repeat |",
-    "|---|---|---|---|---|---|---|",
+    "Only the peer maps the reserved test hostname. Both local listeners must reach the HTTPS origin with the correct TLS server name. All upstream connections use IPv4.",
+    "",
+    "| Outbound | Subtest | HTTPS to IPv4 | UDP to IPv4 | UDP to IPv6 | HTTPS to IPv6 | Peer resolves name | 32 KiB echo on both paths | Relaunch and repeat |",
+    "|---|---|---|---|---|---|---|---|---|",
     *rows, "",
     "## Rejection tests", "",
     *[f"- `{test}` {results.get(test, 'NOT RUN')}" for test in sorted(prohibitions)],
@@ -83,5 +88,6 @@ report = [
 (out / "protocol-results.md").write_text("\n".join(report) + "\n")
 if proc.returncode or expected != set(results) or any(v != "PASS" for v in results.values()):
     sys.exit("Incomplete or failed protocol cases. Inspect protocol-results.md and rerun make integration.")
-print(f"Verified {len(rows)} IPv4, {sum(k.endswith('/udp4') for k in results)} UDP, "
+print(f"Verified {len(rows)} IPv4, {sum(k.endswith('/udp4') for k in results)} UDP to IPv4, "
+      f"{sum(k.endswith('/udp6') for k in results)} UDP to IPv6, {sum(k.endswith('/remote-name') for k in results)} remote names, "
       f"{sum(k.endswith('/ipv6-origin') for k in results)} IPv6 origin, {len(rows)} duplex, {len(rows)} reconnect and {len(prohibitions)} rejection cases")
