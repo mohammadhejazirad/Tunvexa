@@ -440,6 +440,40 @@ def run(out, root, children):
                 outbound["security"] = "auto"
             config["inbounds"].append(inbound)
             outbounds[protocol + "-" + kind] = outbound
+    # Use a dedicated TLS handshake target confined to remote loopback.
+    # The generated X25519 material is never written to disk or passed in argv.
+    start(*ns, "openssl", "s_server", "-quiet", "-accept", "127.0.0.1:14469", "-alpn", "h2",
+          "-cert", root / "cert", "-key", root / "key", stdin=sp.DEVNULL,
+          stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+    until(lambda: b"127.0.0.1:14469" in check(*ns, "ss", "-Hltn"))
+    for i, name in enumerate(("vless-tls", "vmess-tls", "vless-reality", "vless-reality-vision")):
+        protocol = name.split("-")[0]
+        user = dict(uuid=identity)
+        if name.endswith("-vision"):
+            user["flow"] = "xtls-rprx-vision"
+        port = 14461 + i
+        inbound = dict(type=protocol, listen=PEER, listen_port=port, users=[user])
+        outbound = dict(type=protocol, server=PEER, server_port=port, **user)
+        if protocol == "vmess":
+            outbound["security"] = "auto"
+        outbound["tls"] = dict(enabled=True, server_name="feed.test")
+        if "reality" in name:
+            private = check("openssl", "genpkey", "-algorithm", "X25519", "-outform", "DER")
+            public = check("openssl", "pkey", "-inform", "DER", "-pubout", "-outform", "DER", input=private)
+            assert len(private) == 48 and private[:-32] == bytes.fromhex("302e020100300506032b656e04220420")
+            assert len(public) == 44 and public[:-32] == bytes.fromhex("302a300506032b656e032100")
+            sid = secrets.token_hex(4)
+            reality = dict(enabled=True, handshake=dict(server="127.0.0.1", server_port=14469),
+                           private_key=base64.urlsafe_b64encode(private[-32:]).rstrip(b"=").decode(), short_id=[sid])
+            inbound["tls"] = dict(enabled=True, server_name="feed.test", reality=reality)
+            outbound["tls"]["utls"] = dict(enabled=True, fingerprint="chrome")
+            outbound["tls"]["reality"] = dict(enabled=True, short_id=sid,
+                public_key=base64.urlsafe_b64encode(public[-32:]).rstrip(b"=").decode())
+        else:
+            inbound["tls"] = dict(enabled=True, certificate=(root / "cert").read_text(),
+                                  key=(root / "key").read_text())
+        config["inbounds"].append(inbound)
+        outbounds[name] = outbound
     config["dns"] = {"servers": [{"type": "hosts", "tag": "local-api",
                                  "predefined": {host: PROVIDER for host in IP_HOSTS}}]}
     config["outbounds"][0]["domain_resolver"] = "local-api"
