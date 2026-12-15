@@ -138,9 +138,7 @@ func transfer(t *testing.T, variant string) {
 	defer stop()
 	cmd := command(labCtx, server, "run")
 	cmd.Stdin = bytes.NewReader(cfg)
-	if e := cmd.Start(); e != nil {
-		t.Fatal(e)
-	}
+	startLabServer(t, cmd)
 	defer func() { stop(); _ = cmd.Wait() }()
 	dir := t.TempDir()
 	os.Chmod(dir, 0700)

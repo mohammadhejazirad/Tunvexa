@@ -140,9 +140,7 @@ func TestTLSLab(t *testing.T) {
 			defer server.Close()
 			remote := command(ctx, server, "run")
 			remote.Stdin = bytes.NewReader(config)
-			if e = remote.Start(); e != nil {
-				t.Fatal(e)
-			}
+			startLabServer(t, remote)
 			defer func() { cancel(); _ = remote.Wait() }()
 
 			uri := fmt.Sprintf("%s://%s@127.0.0.1:%d?%s", scheme, auth, port, query)
