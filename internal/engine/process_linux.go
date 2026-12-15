@@ -17,10 +17,10 @@ import (
 
 // Linux amd64, tools/core/go.mod and build.sh. Changing the build requires
 // reviewing its provenance and regenerating the digest and integration evidence.
-const digest = "3fcdf17ad40dd844e914b4268efe951383659078290510974cd81dae4200f7c2"
+const digest = "d90c43a6ad315784d26d56286da43813809295d669b9e584cbea853763ebcb29"
 
 func openCore(path string) (*os.File, error) {
-	return checkedFile(path, 24035488, digest)
+	return checkedFile(path, 24039584, digest)
 }
 func checkedFile(path string, size int64, expected string) (*os.File, error) {
 	if runtime.GOARCH != "amd64" {
@@ -60,4 +60,12 @@ func Unprivileged() error {
 		return domain.Fail(domain.Permission, "Run the portable client as an unprivileged user.")
 	}
 	return nil
+}
+
+func openXray(path string) (*os.File, error) {
+	f, e := checkedFile(path, 32333984, "c5e23c36992691134dc26681527b92ee31f16fc11d0e19522e30c32ab95c389e")
+	if e == missing {
+		return nil, domain.Fail(domain.Dependency, "XHTTP needs the verified tunvexa-xray binary beside tunvexa-core. Build the locked optional engine.")
+	}
+	return f, e
 }

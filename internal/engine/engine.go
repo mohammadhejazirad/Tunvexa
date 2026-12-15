@@ -9,6 +9,7 @@ import (
 	"encoding/binary"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net"
 	"net/http"
 	"net/http/httptrace"
@@ -73,6 +74,7 @@ type Traffic struct {
 	Sample   time.Time `json:"sampled_at"`
 }
 type State struct {
+	Xray        bool         `json:"xray,omitempty"`
 	Daemon      bool         `json:"daemon,omitempty"`
 	FailureCode int          `json:"failure_code,omitempty"`
 	Timings     *Measurement `json:"timings,omitempty"`
@@ -102,6 +104,9 @@ func (s Spec) config() ([]byte, error) {
 	if s.Ports.Authenticated != (s.Auth != nil) || !s.Auth.Valid() {
 		return nil, domain.Fail(domain.Invalid, "Invalid local proxy credentials.")
 	}
+	if s.xray() {
+		return s.xrayConfig()
+	}
 	return json.Marshal(profiles.Request{Auth: s.Auth, Mixed: s.Ports.Mixed, Listen: s.Ports.Listen, SOCKS: uint16(s.Ports.SOCKS), HTTP: uint16(s.Ports.HTTP), Out: s.Out})
 }
 func (s Spec) Check(ctx context.Context) error {
@@ -110,17 +115,17 @@ func (s Spec) Check(ctx context.Context) error {
 		return err
 	}
 	defer clear(cfg)
-	f, err := openCore(s.Core)
+	f, err := s.openWorker()
 	if err != nil {
 		return err
 	}
 	defer f.Close()
-	return check(ctx, f, cfg)
+	return s.check(ctx, f, cfg)
 }
-func check(ctx context.Context, f *os.File, cfg []byte) error {
+func (s Spec) check(ctx context.Context, f *os.File, cfg []byte) error {
 	ctx, cancel := context.WithTimeout(ctx, 6*time.Second)
 	defer cancel()
-	cmd := command(ctx, f, "check")
+	cmd := s.worker(ctx, f, "check")
 	cmd.Stdin = bytes.NewReader(cfg)
 	if e := cmd.Run(); e != nil {
 		if ctx.Err() != nil {
@@ -193,7 +198,7 @@ func (s Spec) Run(parent context.Context, emit func(State)) (err error) {
 		return e
 	}
 	defer l.Close()
-	state := State{Phase: "Validating", ID: s.ID, Ports: s.Ports}
+	state := State{Phase: "Validating", Xray: s.xray(), ID: s.ID, Ports: s.Ports}
 	var current atomic.Value
 	var traffic atomic.Pointer[Traffic]
 	current.Store(state)
@@ -210,7 +215,7 @@ func (s Spec) Run(parent context.Context, emit func(State)) (err error) {
 // session owns one worker attempt. Its caller owns the workspace lock and IPC
 // endpoint, which must remain live during a supervised restart.
 func (s Spec) session(parent context.Context, traffic *atomic.Pointer[Traffic], emit func(State)) (err error) {
-	state := State{Phase: "Validating", ID: s.ID, Ports: s.Ports}
+	state := State{Phase: "Validating", Xray: s.xray(), ID: s.ID, Ports: s.Ports}
 	traffic.Store(nil)
 	change := func(phase string) {
 		state.Phase = phase
@@ -230,12 +235,12 @@ func (s Spec) session(parent context.Context, traffic *atomic.Pointer[Traffic], 
 		return e
 	}
 	defer clear(cfg)
-	f, e := openCore(s.Core)
+	f, e := s.openWorker()
 	if e != nil {
 		return e
 	}
 	defer f.Close()
-	if e = check(parent, f, cfg); e != nil {
+	if e = s.check(parent, f, cfg); e != nil {
 		return e
 	}
 	change("Preparing")
@@ -244,11 +249,14 @@ func (s Spec) session(parent context.Context, traffic *atomic.Pointer[Traffic], 
 	}
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
-	cmd := command(ctx, f, "run")
+	cmd := s.worker(ctx, f, "run")
 	cmd.Stdin = bytes.NewReader(cfg)
-	stream, e := cmd.StdoutPipe()
-	if e != nil {
-		return stopped
+	var stream io.ReadCloser
+	if !s.xray() {
+		stream, e = cmd.StdoutPipe()
+		if e != nil {
+			return stopped
+		}
 	}
 	change("Connecting")
 	if e = cmd.Start(); e != nil {
@@ -259,6 +267,12 @@ func (s Spec) session(parent context.Context, traffic *atomic.Pointer[Traffic], 
 	go func() {
 		defer close(done)
 		defer cancel()
+		if stream == nil {
+			// Xray emits no counter frames. Verification must still pass both listeners.
+			close(ready)
+			_ = cmd.Wait()
+			return
+		}
 		var frame [2]int64
 		for binary.Read(stream, binary.BigEndian, &frame) == nil {
 			sample := &Traffic{frame[0], frame[1], time.Now().UTC()}

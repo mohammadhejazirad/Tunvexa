@@ -20,7 +20,8 @@ jobs:
             go.sum
             go.work.sum
             tools/core/go.sum
+            tools/xray/go.sum
       - name: Run static analysis and scan for secrets
         run: make audit OUT="$RUNNER_TEMP/build"
       - name: Check published Go vulnerability data
-        run: make scan OUT="$RUNNER_TEMP/build"
+        run: make scan xray-scan OUT="$RUNNER_TEMP/build"

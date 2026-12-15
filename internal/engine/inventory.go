@@ -15,7 +15,7 @@ func Inventory(ctx context.Context, core string) []Component {
 	return []Component{
 		{"sing-box", Version, Verify(core) == nil, "Loopback proxy worker"},
 		{"wireguard-tools", WGVersion, VerifyWireGuard(ctx, "/usr/bin/wg") == nil, "Linux network lab only"},
-		{"Xray-core", "", false, "Adapter unavailable"},
+		{"Xray-core", XrayVersion, VerifyXray(xrayPath(core)) == nil, "VLESS XHTTP packet-up with TLS and HTTP/2"},
 		{"OpenVPN", "2.7.0-1ubuntu1.4", verifyOpenVPN(), "Linux network lab only"},
 		{"OpenConnect", "9.12-3.3", verifyOpenConnect(), "AnyConnect TLS lab only"},
 	}

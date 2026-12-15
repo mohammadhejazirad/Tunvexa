@@ -103,3 +103,15 @@ network-oc:
 	@umask 077 && mkdir -p "$(OUT)"
 	CGO_ENABLED=0 go test -c -o "$(OUT)/oc.test" ./internal/engine
 	python3 scripts/ocserv-vm.py "$(OUT)/oc.test" "$(OC_LAB)"
+
+.PHONY: xray xray-scan
+xray: build
+	sh tools/xray/build.sh "$(abspath $(OUT))/tunvexa-xray"
+	"$(OUT)/tunvexa" engines verify --engine xray
+	python3 scripts/inventory.py "$(OUT)" xray-linux-amd64
+	TUNVEXA_XRAY_LAB=1 go test -count=1 -race -v -run '^TestXHTTP$$' ./internal/engine
+
+xray-scan: xray
+	GOBIN="$(abspath $(OUT))" go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
+	cd tools/xray && GOWORK=off CGO_ENABLED=0 PATH="$$(go env GOROOT)/bin:$$PATH" "$(abspath $(OUT))/govulncheck" github.com/xtls/xray-core/main
+	"$(OUT)/govulncheck" -mode=binary "$(abspath $(OUT))/tunvexa-xray"

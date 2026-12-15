@@ -35,6 +35,9 @@ func (r Request) Configuration() ([]byte, error) {
 	if err := r.Out.Validate(); err != nil {
 		return nil, err
 	}
+	if r.Out.Network() == "xhttp" {
+		return nil, unsupported
+	}
 	if r.Listen == "" {
 		r.Listen = "127.0.0.1"
 	}

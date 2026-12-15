@@ -34,3 +34,9 @@ Ubuntu resolute OpenConnect 9.12-3.3, 71,984 bytes, SHA-256 `bbb9f251b871b641a27
 | libradcli4 1.2.11-1build4 | `944ec0d047d8b8828adffbb6d11e81389cc2a603b4d32cabfd6c4a822bb929c1` |
 | liboath0t64 2.6.14-1 | `02068926afc4964d342970d578d18395be4a5b95eb5329fedd55a407377a27a3` |
 | libprotobuf-c1 1.5.1-1ubuntu2 | `7770083b0a5a7524c04327acbe8101498228df713f7e4f7532bce55f92287095` |
+
+## Optional Xray engine
+
+The [v26.11.9 source](https://github.com/XTLS/Xray-core/tree/676eaf66f8f05d4d558ee7a74b4736623d3feeb9) has an MPL-2.0 LICENSE. The resolved Go version is v1.260327.1-0.20261109052709-676eaf66f8f0. The stable release commit is the input, without upstream file edits. The isolated module in tools/xray selects Go 1.27.5, x/net v0.65.0, x/crypto v0.61.0, pion/dtls/v3 v3.1.14, klauspost/compress v1.20.5 and grpc v1.85.0. Linux amd64 executable SHA-256 is `c5e23c36992691134dc26681527b92ee31f16fc11d0e19522e30c32ab95c389e` at 32,333,984 bytes. A repeated readonly build matched. Use `make xray-scan` for the optional build, inventory, transport tests and vulnerability checks. Keep the 48-component inventory and module notices in optional-xray separate from the base. Source distribution, nested licenses and dependency compatibility still require release review.
+
+The stock Linux x86_64 ZIP matched the release metadata SHA-256 `b651f7e1d9966ee2c1b1ee1bf8b52c72771824d3065dce96bbc8bcc19ed95f82`. The unexecuted 35,434,620-byte binary with digest `e87bce586acdb9136aa5b1f1d9c8db9f1ea1d145b6d86368c7f6f662f9f6a66d` produced 15 govulncheck v1.11.0 binary findings across three modules and the Go standard library. That binary is excluded. The scan does not establish exploitability of any specific profile.

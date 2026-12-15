@@ -145,7 +145,11 @@ func (m *model) content(w, h int) []string {
 			}
 			rows = append(rows, fmt.Sprintf("Dual HTTPS check  %d ms   %s UTC", m.state.ProbeMS, m.state.Verified.Format("15:04:05")))
 			if !m.state.ConnectedAt.IsZero() {
-				rows = append(rows, "sing-box "+engine.Version+"   /   Uptime "+time.Since(m.state.ConnectedAt).Truncate(time.Second).String())
+				name := "sing-box " + engine.Version
+				if m.state.Xray {
+					name = "Xray " + engine.XrayVersion
+				}
+				rows = append(rows, name+"   /   Uptime "+time.Since(m.state.ConnectedAt).Truncate(time.Second).String())
 			}
 		} else if m.locked {
 			rows = append(rows, "", "Welcome to Tunvexa.", "Press u to create or unlock your vault.")

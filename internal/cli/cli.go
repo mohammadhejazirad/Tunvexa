@@ -30,7 +30,7 @@ const usage = `Tunvexa   Connect. Route. Protect.   Internal development build
 
 tunvexa [options] [command]
   version | doctor [--check-network --probe HTTPS_URL]
-  engines list | engines verify [--engine wireguard --file PATH]
+  engines list | engines verify [--engine xray|wireguard --file PATH]
   profiles import (--stdin | --file PATH) [--dry-run] [--format F] [--group NAME]
   profiles add (--stdin | --file PATH) [--format F] [--group NAME]
   profiles edit ID (--stdin | --file PATH) [--format F] --yes
@@ -346,6 +346,13 @@ func Main(ctx context.Context, args []string) int {
 	case "engines list":
 		return o.output(engine.Inventory(ctx, o.Core), nil)
 	case "engines verify":
+		if o.flags["engine"] == "xray" {
+			file := o.flags["file"]
+			if file == "" {
+				file = filepath.Join(filepath.Dir(o.Core), engine.XrayBinary)
+			}
+			return o.output("Verified Xray "+engine.XrayVersion, engine.VerifyXray(file))
+		}
 		if o.flags["engine"] == "wireguard" && o.has("file") {
 			return o.output("Verified wireguard-tools "+engine.WGVersion, engine.VerifyWireGuard(ctx, o.flags["file"]))
 		}

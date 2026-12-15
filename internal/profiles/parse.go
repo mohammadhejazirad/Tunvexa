@@ -65,6 +65,7 @@ type TLS struct {
 	ALPN    []string `json:"alpn,omitempty"`
 }
 type Transport struct {
+	Mode    string            `json:"mode,omitempty"`
 	Host    string            `json:"host,omitempty"`
 	Type    string            `json:"type"`
 	Path    string            `json:"path,omitempty"`
@@ -140,10 +141,17 @@ func (o Outbound) Validate() error {
 		if !domain.Text(t.Path+t.Service) || len(t.Path+t.Service) > 4096 {
 			return invalid
 		}
-		if t.Host != "" && (t.Type != "httpupgrade" || !Host(t.Host)) {
+		if t.Mode != "" && t.Type != "xhttp" || t.Host != "" && (t.Type != "httpupgrade" && t.Type != "xhttp" || !Host(t.Host)) {
 			return unsupported
 		}
 		switch t.Type {
+		case "xhttp":
+			if o.Type != "vless" || o.TLS == nil || o.TLS.SNI == "" || t.Mode != "packet-up" || t.Host == "" || t.Service != "" || len(t.Headers) != 0 || !strings.HasPrefix(t.Path, "/") || strings.ContainsAny(t.Path, "?# ") {
+				return unsupported
+			}
+			if alpn := o.TLS.ALPN; len(alpn) > 0 && (len(alpn) != 1 || alpn[0] != "h2") {
+				return unsupported
+			}
 		case "ws", "httpupgrade":
 			if t.Type == "httpupgrade" && len(t.Headers) > 0 {
 				return unsupported
@@ -338,7 +346,7 @@ func uri(s string) (Node, error) {
 		switch k {
 		case "allowInsecure", "insecure", "skip-cert-verify":
 			return n, unsafe
-		case "flow", "fp", "pbk", "sid", "sni", "security", "alpn", "type", "path", "host", "serviceName", "encryption":
+		case "mode", "flow", "fp", "pbk", "sid", "sni", "security", "alpn", "type", "path", "host", "serviceName", "encryption":
 		default:
 			return n, unsupported
 		}
@@ -420,6 +428,12 @@ func uri(s string) (Node, error) {
 		return n, unsupported
 	}
 	o.Transport, e = transport(q.Get("type"), q.Get("path"), q.Get("host"), q.Get("serviceName"))
+	if q.Has("mode") {
+		if e != nil || o.Transport == nil || o.Transport.Type != "xhttp" {
+			return n, unsupported
+		}
+		o.Transport.Mode = q.Get("mode")
+	}
 	return Node{Label: u.Fragment, Out: o}, e
 }
 func transport(kind, path, host, service string) (*Transport, error) {
@@ -430,7 +444,7 @@ func transport(kind, path, host, service string) (*Transport, error) {
 		return nil, nil
 	}
 	t := &Transport{Type: kind, Path: path, Service: service}
-	if kind == "httpupgrade" {
+	if kind == "httpupgrade" || kind == "xhttp" {
 		t.Host = host
 	} else if host != "" {
 		t.Headers = map[string]string{"Host": host}
