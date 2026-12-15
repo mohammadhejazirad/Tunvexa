@@ -205,8 +205,8 @@ osv: cross helper-inventory
 TROJAN_RUNS ?= 350
 trojan-stock: build
 	TVX_STOCK_PEER=1 sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)-stock"
-	TVX_STOCK_PEER=1 TUNVEXA_TEST_SERVER="$(TUNVEXA_TEST_SERVER)-stock" go test -v -timeout 15m -count=$(TROJAN_RUNS) -run '^TestTLSLab$$/^trojan-httpupgrade$$' ./internal/engine
+	TUNVEXA_TEST_SERVER="$(TUNVEXA_TEST_SERVER)-stock" python3 scripts/trojan-trials.py stock "$(TROJAN_RUNS)"
 
 trojan-repeat: build
-	sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"
-	go test -v -timeout 15m -count=$(TROJAN_RUNS) -run '^TestTLSLab$$/^trojan-httpupgrade$$' ./internal/engine
+	TVX_STOCK_PEER=0 sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"
+	python3 scripts/trojan-trials.py lab "$(TROJAN_RUNS)"
