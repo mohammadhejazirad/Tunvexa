@@ -1,46 +1,56 @@
-# Development evidence — release blocked
+# Development evidence for the intended v1.0.0
 
-**2026-12-15 · Ubuntu 26.04.1 LTS · Linux amd64 · kernel 7.0.0-48-generic · Go 1.27.5**
+**Release blocked.** All ten gates in the [acceptance register](test-plan.md) have open items. No production authorization, public version, tag, or release was created.
 
-This is a local working directory without a Git commit or configured remote. No tag or release exists. The following results refer to the tested internal build only. A PASS in a row applies to the specific check in that row. All ten release gates have remaining work in the [acceptance register](test-plan.md).
+These checks ran on 2026-12-15 on Ubuntu 26.04.1 LTS, Linux amd64, kernel 7.0.0-48-generic, with Go 1.27.5. The local development/linux-supervision branch starts at fefc53d from the [configured origin](https://github.com/mohammadhejazirad/Tunvexa). The baseline was also rebuilt from a Git archive for comparison. The following identities refer to the development binaries built at f5bcda7, including the controller fix at d440620. Later lab and documentation changes use the same binaries. Cross-compilation only establishes that both programs build. See the [OS register](compatibility.md).
 
 ## Build identity
 
 | File | SHA-256 |
 |---|---|
-| tunvexa | `a193b524d72246726d8117181a1b269588047e8d4e9a6ff5f013b3b68e6d7e8a` |
-| tunvexa-core | `331760873b72bd0ba3a571056e978f6de30de934ef6a245eb5b8869e3396d272` |
-| Upstream lab server | `3ff581e904df6c36f2fa55669fb0fe48a8c8f19f3e88e926081bd6e944f8fa8e` |
-| Internal Linux archive | `ee6b9273b44c954d623101e99321bb260b4a38780528b56d7055850d70452532` |
+| tunvexa | `e7ed0eef2df25d709e846f52f804af1d5c0855323b50b2253b0c5dae9a893bc9` |
+| tunvexa-core | `d90c43a6ad315784d26d56286da43813809295d669b9e584cbea853763ebcb29` |
+| Optional tunvexa-xray | `c5e23c36992691134dc26681527b92ee31f16fc11d0e19522e30c32ab95c389e` |
+| Lab server | `3ff581e904df6c36f2fa55669fb0fe48a8c8f19f3e88e926081bd6e944f8fa8e` |
+| Internal Linux amd64 archive | `be00dae3a22f4ee358d97b19d8958afde3d632f4f6003f1182a642b553bc8e03` |
+| Optional Xray archive | `d0661bc822cda4229fb328276ca55bffbae6d3ff2d29ce3e9de3ce047d9ddcbd` |
 
-Both networking processes used [sing-box v1.14.9](https://github.com/SagerNet/sing-box/tree/45705f2fd5aaece9b64ee55802b5ec04e658c6a0) with local module dependency overrides. [Provenance](provenance.md), [discovery](research.md) and [the inventory](sbom.cdx.json) record the inputs. The lab server is excluded from the runtime package.
+The [discovery record](research.md) and [input provenance](provenance.md) identify sources, versions and upstream restrictions. The [base inventory](sbom.cdx.json) covers 82 components. The [optional inventory](sbom-xray.cdx.json) covers 48. Review [license status](licenses.md), [security assumptions](security-model.md), [package sizes and hashes](package-sizes.json), and [resource measurements](size-report.md). The lab command is excluded from all runtime packages. Unsigned hashes cannot establish publisher identity.
 
-## Reproduction and results
+## Local results
+
+Use a private build directory and ordinary account. The networking targets require the isolated environments and verified inputs documented in [network recovery](network-recovery.md), [packaging](packaging.md) and [provenance](provenance.md). A PASS covers the named scenario only.
 
 | Scope | Command or source | Result |
 |---|---|---|
-| Toolchain and generated UI | `make generate`, compare doctor_gsx.go before and after, `make check` | PASS. GSX regenerates byte-for-byte, both modules verify, gofmt and go vet pass. |
-| Parser, state and storage | `make integration` | PASS. Race detection and unit tests, including wrong passphrase, symlink, lock, duplicate, refresh conflict and encrypted restore cases. Statement coverage was 100% domain, 88.8% profiles, 91.0% subscription fetch, 84.4% storage, 72.4% application, 74.3% engine, 58.0% CLI and 66.4% dashboard. |
-| Parser and control fuzz smoke | `make check` | PASS. Six seconds per target. FuzzParse recorded 13,919 executions, FuzzControl recorded 20,110. Counts vary by machine and corpus. |
-| Protocol lab | `make integration`, `make matrix` | PASS for [the 26 IPv4 variants](protocol-results.md). Untrusted cert, password mismatch, hostname mismatch and wrong REALITY key rejected. |
-| Subscription HTTPS policy | [Transport tests](../internal/subscriptions/transport_test.go), [schedule tests](../internal/app/subscription_test.go) | PASS. Private direct TLS with temporary test CA, 304, expiry, retry limits, cancellation, due schedule and rejection of an untrusted cert. A SOCKS fixture verified destination literals and TLS identity. A changed DNS answer on redirect was blocked. Live authoritative DNS and a provider through a running proxy are NOT RUN. |
-| CLI process and payload | [cli-test.py](../scripts/cli-test.py) | PASS. Imported and tested HTTP profiles from four structured or encoded sources plus a raw URI. Both listeners passed opt-in doctor timing checks. A child received proxy settings and fetched an exact random 32,768-byte payload. Disconnect used owner-checked IPC. |
-| Session repetition | `make stress` | PASS. After warm-up, 100 VLESS runs verified connections, payloads, disconnect and port release. The test process had 7 open descriptors and 2 goroutines at warm-up and after each 25 runs. This sample excludes long-term trends and system-wide leak profiling. |
-| UI and terminal | [view tests](../internal/ui/view_test.go) and [pty-test.py](../scripts/pty-test.py) | PASS. 60x16, 80x24, 100x28 and 120x32. Real wizard, local setup, resize, Ctrl+C and restored terminal state. Separate [model tests](../internal/ui/forms_test.go) covered themes, input masking, lock, search, tags, clone and confirmed deletion. |
-| Dependency scan | `make scan` | PASS. govulncheck v1.11.0 reported no vulnerabilities for the controller source, tagged worker source and worker binary. Initial vulnerable trials are excluded. |
-| Cross builds | `make cross` and cmp of both Linux amd64 binaries across output directories | PASS. Six pairs compiled, repeated local Linux amd64 output matched. No other native runtime result. |
-| Size and packaging experiment | `make measure` | PASS for internal Linux amd64 archive integrity and 50 MB limit. Extracted size exceeds the 30 MB goal. [Detailed measurements](size-report.md). |
-| UDP and IPv6 | [Payload test](../internal/engine/payload_test.go) | PASS. Exact 1,024-byte UDP echo in 22 variants. HTTPS to an IPv6 loopback destination in 24 variants. See [scope](protocol-matrix.md). |
-| Source audit | `make audit` | PASS. Staticcheck v0.8.2 for both modules and Gitleaks v8.30.1 for the working tree. No Git history available for review. |
-| Upstream identity checks | `python3 scripts/upstream-check.py` | PASS. Five release tags and commit IDs matched the discovery baselines. No automatic updates. |
-| Hosted pipeline | [ci.yml](../.github/workflows/ci.yml) | NOT RUN. Local actionlint validation only. No repository connection. |
+| Discovery | `python3 scripts/upstream-check.py` | PASS for five release tag and commit comparisons. Maintenance and license review remains ongoing. |
+| Generated UI and modules | `make generate`, compare internal/ui/wizard, `make check` | PASS. GSX output matched, modules verified, tidy diff empty, gofmt, go vet and template checks passed. |
+| Integration | `make integration` | PASS. Uncached Go race and coverage run, private installation, CLI, real proxy and PTY processes. See coverage below. |
+| Fuzz smoke | `make check` and the [VPN fuzz commands](../.github/workflows/test.yml) | PASS. Four workers, six seconds requested per target. FuzzParse 33,040 executions, FuzzControl 6,170, FuzzWireGuard 482,765, FuzzOpenVPN 17,221. Counts depend on scheduling and the starting corpus. |
+| Base proxy | `make matrix` | PASS for [26 generated cases](protocol-results.md), including two-listener random 32 KiB echo and reconnect, 22 UDP echoes, 24 IPv6 destinations and three rejection cases. See [specific protocols and boundaries](protocol-matrix.md). |
+| Xray | `make offline-xray` | PASS for five packet-up XHTTP checks, inspection, offline import, repair, rejected replacement and removal. The unexecuted stock upstream binary had 15 vulnerability findings. It is excluded. |
+| Subscriptions | `make integration`, `make network` | PASS for direct private HTTPS under explicit policy, ETag, 304, quota, schedule, redaction, invalid data, authoritative DNS change, live VLESS proxy with direct provider access prohibited, loss of proxy and encrypted snapshot preservation. |
+| Batch testing | `TVX_BATCH_ROUNDS=100 python3 -u scripts/cli-test.py "$HOME/.cache/tunvexa-dev/tunvexa"` | PASS for 400 ordered authenticated samples with separate SOCKS5 and HTTP TLS timings. Additional four-profile runs passed inside KVM. See the earlier failure below. |
+| Foreground and managed proxy | [CLI process test](../scripts/cli-test.py) | PASS. Child-scoped environment and payload, mixed authentication over both loopback families, anonymous rejection, managed restart and recovery after worker SIGKILL. A dashboard SIGKILL left the same worker, timestamp and both HTTPS paths intact. Killing the active daemon caused worker exit and port release. Stale IPC failed closed. Restart required a new connection request. |
+| Real carrier loss | `TVX_LINK_LOSS=1 make network` and `make network-vm` | PASS in a detached veth lab. The daemon remained active across SSH session closure. Taking down the remote interface caused a failed probe, Reconnecting and refusal to start a child. After carrier restoration both paths and SSH passed. The host namespace trial measured 33.08 s down and 1.29 s to reverify. |
+| Stress | `make stress` | PASS. Warm-up and 100 VLESS cycles. The test process had 7 descriptors and 2 goroutines at warm-up and each 25-cycle interval. |
+| TUN and custom-port SSH | `make network`, `make network-vm` | PASS in isolated Linux labs. Nine full or split cases, worker relaunch, read-back, dual-stack TCP and UDP, DNS, MTU, leak probes, established and fresh SSH on port 43210. Independent watchdog timeout, channel loss, SSH loss, route, address, rule, link and resolver drift, repeated recovery after watchdog death and refusal to delete altered firewall state. |
+| KVM lifecycle | `make network-vm` | PASS for two vCPUs and 1 GiB RAM, QMP-observed deep sleep and wake during VLESS, SSH and data checks, second-UID rejection, reboot with idle installed daemon, manual restart, stale socket replacement and vault preservation. A separate verified TUN remained active until the same reboot. The second boot refused and retained the old journal and verified a fresh full session in a new workspace. |
+| Native VPN engines | `TVX_WG="$wg" make network-openvpn`, `make network-oc OC_LAB="$inputs"` | PASS. Two Linux WireGuard sessions with PSK and counters. OpenVPN mutual TLS and password on TCP and UDP, reconnect and bad authentication. OpenConnect TLS and authgroup against ocserv in a separate guest, two 32 KiB transfers, password and trust failures. These are isolated adapters. No authorized corporate gateway or MFA was tested. |
+| Terminal | [PTY tests](../scripts/pty-test.py) and [dashboard capture](dashboard.png) | PASS on Linux at 60×16, 80×24, 100×28 and 120×32. Renderer handoff, setup, install, resize, Ctrl+C and terminal restoration. The screenshot uses a private, empty workspace. |
+| Installed user service | `make systemd-vm LAB_KERNEL="$kernel"` | PASS in a separate guest with systemd 259.9-0ubuntu0.1. Install, opt-in enable, new boot, automatic start, UID, effective capabilities, cgroup, core limit, no-new-privileges, automatic restart after SIGKILL, explicit service operations and uninstall. No PAM or logind acceptance. |
+| Static and vulnerability checks | `make audit scan offline-xray` | PASS for Staticcheck v0.8.2, Gitleaks v8.30.1 on the tree and Git history with [one excluded historical package digest](../.gitleaksignore), and govulncheck v1.11.0. No govulncheck findings in controller source, tagged worker source, worker binary, optional Xray source or rebuilt Xray binary in this run. OS libraries, drivers and untested paths still require review. |
+| Artifacts | `make cross package measure` and [additional packaging checks](packaging.md) | PASS for six compiled pairs, 18 base payload checks, checksums and the hard 50 MB limit. All pairs exceed the 30 MB goal. Repeated 14 archive and Linux package hashes matched. MSI timestamps vary. Separate offline Xray archive verified. Both Darwin payloads passed local [staging tests](../scripts/macos-test.py), including tamper, mode, symlink, extra file and wrong-architecture rejection. Native .pkg production is NOT RUN. |
+| Package transactions | `make package rpm-test pacman-test alpine-test` with local prerequisites | PASS for amd64 DEB, RPM and pacman in detached roots, APK in an Alpine 3.25.0 guest with an Ubuntu kernel. Fresh lab keys signed test copies only. Untrusted and altered inputs rejected. The installed Alpine worker passed all 26 proxy cases. AppImage extraction and verification ran on amd64. No native Windows or Apple installer results. |
+| Long-running stability | `make soak` | IN PROGRESS. A fresh run started for the current controller at 14:20:05 Tehran time on 2026-12-15. It requires 86,400 seconds, scheduled reconnects and worker kills, verified payloads and successful teardown. Earlier builds do not contribute elapsed time. A second independent 86,400-second run of `make network-soak` started at 14:35:01 with matching hashes. The 65-second preflight passed. Both full runs await completion. |
+| Hosted pipeline | [CI](../.github/workflows/ci.yml) and [release audit](../.github/workflows/release.yml) | NOT RUN on GitHub. Local workflow syntax and GoReleaser schema checks only. No signing or publication job is enabled. |
 
-The [dashboard capture](dashboard.png) was rendered from an isolated tmux pane without user data. The local doctor observed Ubuntu 26.04, systemd, the expected TUN character device and no effective CAP_NET_ADMIN in the controller. No interface was created. Native tunnel readiness is unverified.
+Statement coverage in the uncached race run was 100% domain, 85.9% profiles, 90.6% subscriptions, 84.4% storage, 92.9% AnyConnect, 96.5% OpenVPN, 91.8% WireGuard, 66.0% application, 51.8% CLI, 43.9% engine, 12.3% network and 68.2% UI. The main entry point, installer and generated wizard showed 0% instrumented coverage. Separate external process and VM checks do not raise these figures.
 
-Tests used controlled loopback listeners, temporary TLS trust and synthetic credentials. Build and research fetched public metadata, modules and vulnerability records. No default route, DNS, firewall, system proxy, startup, package manager or service changes were requested by the program. Disconnect closes the worker and socket. There is no network transaction to roll back in the current mode.
+## Failed trials and limits
 
-## Outstanding conditions
+A previous KVM group run lacked a verification timestamp. The original assertion obscured its error. Redacted checks then reproduced loopback port conflicts both locally and in KVM. The controller had closed the temporary listener before validating the core. It now holds it until worker launch, tracks in-process claims through teardown and bounds retries for port conflicts. The original missing timestamp alone cannot establish its precise cause. The handoff to an external process still has a short bind window. Specified user ports never silently change.
 
-- G0, G1, G2, G3, G6 and G8 are partial. G4, G5 and native installation tests are NOT RUN. G9 has compilation and internal size evidence only.
-- Installed services, network helper, real tunnel, secure SSH recovery, system proxy transactions, WireGuard, OpenVPN, AnyConnect, Xray compatibility, complete subscriptions and platform adapters remain engineering work.
-- Authorized native machines and gateways, recovery consoles, all package formats, native signing and notarization, supply-chain and legal review, long-running tests and protected CI remain unavailable or unverified. No release approval can be inferred from these local checks.
+An Alpine test boot failed during initramfs unpacking. The shared test executable also proved dynamically linked on that run. The Alpine target now builds a dedicated static executable and uses a 1,536 MiB guest. Both the direct retest and a fresh make target passed. The original unpacking failure has no isolated single-cause diagnosis.
+
+The [Linux watchdog](network-recovery.md) ran only in controlled guest and namespace environments. No host routing, DNS, firewall, startup or power setting changed. Live tunnel activation is blocked in the user application. Privileged installation and authorization, broader protocol interoperability, protected recovery, MFA, full UI, system proxy, signed updates, native targets, security review, long-term behavior, approval and protected release automation remain open. See [all acceptance items](test-plan.md).

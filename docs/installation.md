@@ -38,7 +38,7 @@ systemctl --user enable --now tunvexad.service
 "$app" service status --json
 ```
 
-This service starts idle. Its lifetime after the last SSH logout depends on the system administrator's user-manager policy. Boot, logout persistence and systemd activation require native acceptance testing. The disposable installer test starts the installed executable directly.
+This service starts idle. Its lifetime after the last SSH logout depends on the system administrator's user-manager policy. The [systemd guest](../scripts/systemd-vm.py) exercised activation, reboot, automatic restart and removal under an explicitly started user manager. The ordinary installer test starts the daemon directly. Neither experiment covers logind, lingering, PAM or session-specific distribution defaults.
 
 ## Repair or uninstall
 

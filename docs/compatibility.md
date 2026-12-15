@@ -1,14 +1,26 @@
 # Compatibility register
 
-As of 2026-12-15 there are no supported production targets. [Research](research.md) records the source identities. [Evidence](release-evidence.md) records the exact checks. Each listed pair uses separate native acceptance tests.
+Reviewed 2026-12-15. All targets remain blocked for production. A PASS applies only to the named test and build. [Protocol evidence](protocol-matrix.md) lists the exact engines and modes. [Reproduction and hashes](release-evidence.md) and [package checks](packaging.md) describe the method and limitations. No minimum OS version has been established.
 
-| Target | Native runtime | Kernel and installed service |
-|---|---|---|
-| Ubuntu 26.04.1 amd64, kernel 7.0.0-48-generic | Local development checks only | NOT RUN |
-| Other Linux amd64 and all Linux arm64 | NOT RUN | NOT RUN |
-| Windows amd64 and arm64 | NOT RUN | NOT RUN |
-| macOS amd64 and arm64 | NOT RUN | NOT RUN |
+| Target | amd64 native | arm64 native | Evidence and limitations |
+|---|---|---|---|
+| Ubuntu 26.04.1 LTS, Linux 7.0.0-48-generic | PASS, limited lab | NOT RUN | glibc, foreground and user daemon proxy, local installer, CLI and PTY. TUN, nftables, native VPN and recovery in [isolated tests](network-recovery.md). |
+| Ubuntu 22.04 and 24.04 LTS | NOT RUN | NOT RUN | Hosted CI configuration has no observed result here. |
+| Debian stable and previous stable | NOT RUN | NOT RUN | A disposable dpkg root on Ubuntu tested DEB operations. |
+| Fedora stable | NOT RUN | NOT RUN | RPM tools on Ubuntu tested a disposable root. |
+| Rocky Linux 9 and 10 | NOT RUN | NOT RUN | RPM payload only. |
+| AlmaLinux 9 and 10 | NOT RUN | NOT RUN | RPM payload only. |
+| RHEL and other compatible 9 and 10 | NOT RUN | NOT RUN | SELinux and service behavior unverified. |
+| openSUSE | NOT RUN | NOT RUN | RPM integration unverified. |
+| Arch Linux rolling | NOT RUN | NOT RUN | A temporary root on Ubuntu tested pacman operations. |
+| Manjaro | NOT RUN | NOT RUN | Native repository and system integration unverified. |
+| Alpine Linux 3.25.0 minirootfs | PASS, limited guest | NOT RUN | APK install, upgrade, reinstall and purge, 26 loopback proxy cases on musl userspace in KVM with Ubuntu kernel 7.0.0-48-generic. No Alpine kernel, OpenRC or installed tunnel coverage. |
+| Linux Mint | NOT RUN | NOT RUN | Desktop settings and network manager unverified. |
+| NixOS | NOT RUN | NOT RUN | Fixed executable paths and service integration need adaptation. |
+| Windows 11 | NOT RUN | NOT RUN | ZIP and MSI built. Requires native ACLs, named pipe, service, network APIs and signed drivers. |
+| Supported Windows Server releases | NOT RUN | NOT RUN | Requires independent server and headless checks. |
+| Supported macOS releases | NOT RUN | NOT RUN | Intel and Apple Silicon archives built. Native utun, helper, launchd, signing and notarization outstanding. |
 
-Portable mode is the development path. Lack of a trusted core or private storage must stop dependent operations. Cross compilation checks Go interfaces only. Native drivers, signatures, privilege transitions, system changes and the OS versions in AGENTS.md section 7 need separate evidence.
+The developer host ran the ordinary account builds. The [KVM launcher](../scripts/network-vm.py) used a minimal Ubuntu kernel and userspace in an isolated guest with a serial console. A dedicated [ocserv guest](../scripts/ocserv-vm.py) tested OpenConnect. Guest tests used no desktop or external NIC. No host routing, DNS, firewall or autostart change was made.
 
-[The protocol matrix](protocol-matrix.md) records the positive and negative loopback cases by transport and authentication. [The size report](size-report.md) lists all six cross builds. Native verification of Ubuntu 22.04 and 24.04, Debian current and previous stable, Fedora, RHEL-compatible 9 and 10, Arch, openSUSE, Alpine, Windows 11 and Server, and supported Intel and Apple Silicon macOS releases is outstanding. No minimum OS version has been established.
+Cross-compilation passed for all [six pairs](size-report.md). The base worker is authorized only on Linux amd64. Other architectures lack runtime authorization and have no accepted native results. A separate [systemd guest](network-recovery.md#user-service-manager) verified the installed user unit at startup and after SIGKILL. OpenRC, iptables, NetworkManager, systemd-resolved, resolvconf, desktop system proxy and host tunnel activation remain unverified or unavailable. The lab routes existing non-stub resolver addresses through the tunnel.

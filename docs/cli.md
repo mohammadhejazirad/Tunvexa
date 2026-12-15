@@ -1,6 +1,6 @@
 # CLI contract
 
-Run `tunvexa --help` for current commands. No command on a TTY opens the dashboard. Redirected streams, TERM=dumb, --non-interactive and --json suppress the dashboard. Structured output has schema_version 1, ok, data, error and warnings. Errors have a numeric code and an English message. `status --watch --json`, `subs watch ID --direct --json` and foreground state changes use one JSON object per line. Ordinary diagnostics go to stderr. `exec` inherits child streams and rejects JSON mode.
+Run `tunvexa --help` for current commands. Running without a command on a TTY opens the dashboard. Redirected streams, TERM=dumb, --non-interactive and --json suppress the dashboard. Structured output has schema_version 1, ok, data, error and warnings. Errors have a numeric code and an English message. `status --watch --json`, `subs watch ID --direct --json` and foreground state changes use one JSON object per line. Ordinary diagnostics go to stderr. `exec` inherits child streams and rejects JSON mode.
 
 | Exit | Meaning |
 |---|---|
@@ -55,8 +55,8 @@ Profile export defaults to public metadata only. An encrypted single-profile exp
 - `profiles test ID` and `connect ID --mode proxy --dry-run` validate the profile and construct the core without starting listeners. They provide no latency result.
 - `profiles test ID --probe HTTPS_URL` acquires the session lock, starts both ports, measures the two HTTPS HEAD operations together, stops the worker and returns a measurement in milliseconds. Use a URL without credentials, query, fragment or private path tokens. The result includes TLS and server time. Separate timings for the SOCKS5 and HTTP CONNECT paths are in microseconds. The listener TCP sample measures only the local TCP connection. TLS measures the origin handshake. Time to first byte starts when the HTTPS request has been written. The total includes proxy negotiation. These measurements do not isolate the remote proxy's TCP latency.
 - `run --profile ID --mode proxy --probe HTTPS_URL` and `connect ID --mode proxy --probe HTTPS_URL` keep the worker in the foreground. In a separate terminal, use `status`, `status --watch` or `disconnect`. Scope is the same user and data directory. No installed daemon is involved.
-- The configured listener ports must be different and fall between 1024 and 65535. `proxy env --shell bash|zsh|fish|powershell` prints assignments for the supplied ports. Pass matching port overrides if they differ from the defaults.
-- The controller checks the sibling worker or the absolute `--core` path. `engines verify` rejects a different binary. `doctor --json` reports local observations only. Tunnel requests exit with code 8 before profile access or system changes.
+- Separate listener ports must be different and fall between 1024 and 65535. `proxy env --shell bash|zsh|fish|powershell` prints assignments for the supplied ports. Pass matching port overrides if they differ from the defaults.
+- The controller checks the sibling worker or the absolute `--core` path. `engines verify` rejects a different binary. `doctor --json` reports local observations only. Live tunnel requests exit with code 8 before changing the system. The dry run unlocks the selected profile, checks capability and reports the read-only plan and blockers.
 
 
 ## Diagnostics
@@ -101,4 +101,8 @@ Use `profiles import --format anyconnect --file "$config"` with a private JSON o
 
 ## Batch measurements
 
-`profiles batch --group "$group" --probe "$probe"` tests a group of up to 64 profiles, four at a time. Each attempt starts its own authenticated ephemeral mixed listener. A result contains either timings and a verification timestamp or a redacted error. Inspect each entry even when the batch command succeeds. No alternative profile is selected.
+`profiles batch --group "$group" --probe "$probe"` tests a group of up to 64 profiles, four at a time. Each attempt starts its own authenticated ephemeral mixed listener. A batch probe holds its temporary port through validation and allows up to three allocation attempts within 18 seconds when a local bind conflicts. An explicit listener port never changes automatically. A result contains either timings and a verification timestamp or a redacted error. Inspect each entry even when the batch command succeeds. No alternative profile is selected.
+
+## Installation, engine checks and planning
+
+See [user installation](installation.md) for install, repair and uninstall and [engine management](engine-management.md) for the optional Xray import, verification and removal commands. Each mutating installer command requires --user and --yes. Use --dry-run to inspect first. `routing show --json` inspects management and platform conditions. `connect --profile "$id" --mode tunnel --dry-run` also checks the selected profile. Neither command starts an engine or changes host networking.
