@@ -91,7 +91,7 @@ func (s Store) Clone(id, label string) (domain.Profile, error) {
 			copy.Created = time.Now().UTC()
 			copy.Updated = copy.Created
 			copy.Favorite = false
-			st.Records = append(st.Records, record{Meta: copy, Out: r.Out, WG: r.WG})
+			st.Records = append(st.Records, record{Meta: copy, Out: r.Out, WG: r.WG, OVPN: r.OVPN})
 			return nil
 		}
 		return missing
@@ -100,8 +100,8 @@ func (s Store) Clone(id, label string) (domain.Profile, error) {
 }
 
 func (s Store) Replace(id string, data []byte, format string) error {
-	if format == "wireguard" {
-		return s.replaceWG(id, data)
+	if native(format) {
+		return s.replaceNative(id, data, format)
 	}
 	nodes, e := profiles.ParseAs(data, format)
 	if e != nil {
@@ -121,6 +121,7 @@ func (s Store) Replace(id string, data []byte, format string) error {
 				return domain.Fail(domain.Policy, "Subscription profiles are managed by the source. Clone to edit a local copy.")
 			}
 			r.WG = nil
+			r.OVPN = nil
 			r.Out = n.Out
 			r.Meta.Protocol = protocolName(r.Out)
 			r.Meta.Transport = r.Out.Network()

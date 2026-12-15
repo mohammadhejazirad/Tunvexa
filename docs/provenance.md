@@ -17,3 +17,7 @@ The [GPL text](licenses/GPL-3.0.txt) came from the host's common-licenses GPL-3 
 ## Kernel WireGuard lab
 
 The optional tool used on Ubuntu resolute amd64 came from the [Ubuntu archive](https://archive.ubuntu.com/ubuntu/pool/main/w/wireguard/wireguard-tools_1.0.20250521-1ubuntu1_amd64.deb). The local apt index supplied package SHA-256 `e948f176ea0324252b7f07327becd1d5df14290ef4fafa392a9d41e96b0459c8`. The extracted wg binary is 97,648 bytes with SHA-256 `8f29ae52cfbd6b394de57a867286cbf19fa4fdae1dbccbf683420511a95efcd4`. Its version output is wireguard-tools v1.0.20250521. Package copyright identifies GPL-2 and file-specific exceptions. No code, kernel module or binary was copied into the project or bundled for distribution.
+
+## OpenVPN lab
+
+Used the Ubuntu resolute amd64 OpenVPN package 2.7.0-1ubuntu1.4 with OpenSSL 3.5.5. The installed /usr/sbin/openvpn measured 998,240 bytes and SHA-256 `06d101129eec1816fe2f79910c292a33da2779e06e073dbc4de295ad6dc93ff6`. The client used a byte-identical private copy inside an isolated UID namespace. This local distribution build differs from the upstream 2.7.10 research baseline. Library provenance and distribution security backports require separate review. No copy is distributed.

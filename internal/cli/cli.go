@@ -62,7 +62,7 @@ tunvexa [options] [command]
   exec -- COMMAND [ARG...]
 
   --format F                   auto, uri, base64, clash, sing-box or xray
-                               wireguard for local profiles only
+                               wireguard or openvpn for local profiles only
   --portable --data-dir DIR    Private workspace, required for portable mode
   --passphrase-file PATH       Private file for automation, 12-4096 bytes
   --core PATH                  Absolute path to the locked tunvexa-core executable
@@ -400,16 +400,16 @@ func Main(ctx context.Context, args []string) int {
 				return o.output(nil, e)
 			}
 			out, e := o.Store.Resolve(id)
-			wg := e == app.ErrWireGuard
-			if e != nil && !wg {
+			native := e == app.ErrNative
+			if e != nil && !native {
 				return o.output(nil, e)
 			}
 			p, e := network.Preview()
 			if e != nil {
 				return o.output(nil, e)
 			}
-			if wg {
-				p.Blockers = append(p.Blockers, "WireGuard requires the native network adapter.")
+			if native {
+				p.Blockers = append(p.Blockers, "The selected profile requires a native network adapter.")
 			} else if _, e := (profiles.Request{MTU: 1400, Out: out}).Configuration(); e != nil {
 				p.Blockers = append(p.Blockers, "The tunnel adapter requires an IP endpoint and UDP capability.")
 			}
@@ -537,7 +537,7 @@ func (o *options) manage(ctx context.Context) (any, error) {
 			if act == "edit" {
 				return "Saved profile updated. Existing sessions keep their original settings.", o.Store.Replace(id, b, o.flags["format"])
 			}
-			if act == "add" && o.flags["format"] != "wireguard" {
+			if act == "add" && o.flags["format"] != "wireguard" && o.flags["format"] != "openvpn" {
 				nodes, e := profiles.ParseAs(b, o.flags["format"])
 				if e != nil {
 					return nil, e

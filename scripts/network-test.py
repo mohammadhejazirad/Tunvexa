@@ -121,6 +121,107 @@ def stop(p):
             p.wait()
 
 
+def openvpn(out, ns, root, start):
+    tool = Path("/usr/sbin/openvpn")
+    assert hashlib.sha256(tool.read_bytes()).hexdigest() == "06d101129eec1816fe2f79910c292a33da2779e06e073dbc4de295ad6dc93ff6"
+
+    (root / "openvpn").write_bytes(tool.read_bytes())
+    (root / "openvpn").chmod(0o700)
+
+    def cert(*opts):
+        check("openssl", *opts, stderr=sp.DEVNULL)
+
+    cert("req", "-x509", "-nodes", "-newkey", "rsa:2048", "-subj", "/CN=LabCA",
+         "-days", "1", "-keyout", "ca.key", "-out", "ca.crt")
+    for name in ("server", "client"):
+        cert("req", "-nodes", "-newkey", "rsa:2048", "-subj", "/CN=" + name,
+             "-keyout", name + ".key", "-out", name + ".csr")
+        (root / "extensions").write_text("basicConstraints=CA:FALSE\nkeyUsage=digitalSignature,keyEncipherment\nextendedKeyUsage=" + name + "Auth\n")
+        cert("x509", "-req", "-CA", "ca.crt", "-CAkey", "ca.key", "-CAcreateserial", "-in",
+             name + ".csr", "-days", "1", "-out", name + ".crt", "-extfile", "extensions")
+
+    for proto in ["udp", "tcp-client"]:
+        path = root / "server-control"
+        server = start(*ns, tool, "--dev", "ovserver", "--dev-type", "tun", "--disable-dco",
+                       "--proto", "udp" if proto == "udp" else "tcp-server", "--port", "15194",
+                       "--server", "10.44.0.0", "255.255.255.0", "--topology", "subnet",
+                       "--ca", "ca.crt", "--cert", "server.crt", "--key", "server.key", "--dh", "none",
+                       "--management", path, "unix", "--management-client-auth", "--management-hold",
+                       "--remote-cert-tls", "client", "--script-security", "0", "--verb", "0",
+                       stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+        until(path.exists)
+        password = secrets.token_hex(18)
+        raw = f"client\ndev tun\nproto {proto}\nremote {PEER} 15194\nremote-cert-tls server\nverify-x509-name server name\n"
+        for name, file in [("ca", "ca.crt"), ("cert", "client.crt"), ("key", "client.key")]:
+            raw += "<" + name + ">\n" + (root / file).read_text() + "</" + name + ">\n"
+        raw += "<auth-user-pass>\nlab\n" + password + "\n</auth-user-pass>\n"
+        cred = root / "openvpn-vault-pass"
+        cred.write_text(secrets.token_hex(24))
+        args = [out / "tunvexa", "--json", "--data-dir", root / ("ovpn-" + proto), "--passphrase-file", cred]
+        for extra in ("up bad", "management bad", "plugin bad", "script-security 2", "ca ../file", "down bad"):
+            fail = sp.run([*args, "profiles", "import", "--stdin", "--format", "openvpn"],
+                          input=(raw+extra+"\n").encode(), capture_output=True, timeout=5)
+            assert fail.returncode == 8 and password.encode() not in fail.stdout + fail.stderr
+        imported = check(*args, "profiles", "import", "--stdin", "--format", "openvpn", input=raw.encode())
+        assert json.loads(imported)["data"]["added"] == 1
+        check(*args, "config", "validate")
+        records = check(*args, "profiles", "list")
+        assert password.encode() not in records and b"PRIVATE KEY" not in records
+        assert json.loads(records)["data"][0]["transport"] == proto
+        with socket.socket(socket.AF_UNIX) as management:
+            management.connect(str(path))
+            management.settimeout(12)
+            management.sendall(b"hold release\n")
+            stream = management.makefile("rb")
+            until(lambda: b"ovserver" in check(*ns, "ip", "link"))
+            for reject in (False, True):
+                client = start(out / "engine.test", "-test.run=^TestNativeOpenVPN$", stdin=sp.PIPE,
+                               env=dict(os.environ, TVX_REJECT=str(int(reject))))
+                config = raw.replace(password, secrets.token_hex(19)) if reject else raw
+                client.stdin.write(config.encode())
+                client.stdin.close()
+                uid = None
+                auth = {}
+                while True:
+                    line = stream.readline(4096).strip()
+                    if not line:
+                        raise RuntimeError("Management channel closed")
+                    if line.startswith(b">CLIENT:CONNECT,"):
+                        uid = line.split(b",")[1:3]
+                    elif uid and line == b">CLIENT:ENV,END":
+                        break
+                    elif uid and line.startswith(b">CLIENT:ENV,"):
+                        k, _, v = line.split(b",", 1)[1].partition(b"=")
+                        auth[k] = v
+                assert len(uid) == 2 and all(x.isdigit() for x in uid)
+                valid = auth.get(b"username") == b"lab" and secrets.compare_digest(auth.get(b"password", b""), password.encode())
+                assert valid != reject
+                if valid:
+                    management.sendall(b"client-auth-nt " + b" ".join(uid) + b"\n")
+                    until((root / "client-ready").exists)
+                    check("ip", "addr", "add", "10.44.0.2/24", "dev", "tvxovpn0")
+                    check("ip", "link", "set", "tvxovpn0", "up")
+                    for host in (A, DNS):
+                        check("ip", "route", "add", host, "dev", "tvxovpn0")
+                    datagram(A, 13000)
+                    datagram(DNS, 53)
+                    with socket.create_connection((A, 18443), timeout=4) as raw_conn:
+                        ctx = ssl.create_default_context(cafile=str(root / "cert"))
+                        with ctx.wrap_socket(raw_conn, server_hostname=A) as wrapped:
+                            wrapped.sendall(b"GET / HTTP/1.0\r\nHost: probe.test\r\n\r\n")
+                            assert wrapped.makefile("rb").read().split(b"\r\n\r\n", 1)[1] == (root / "body").read_bytes()
+                    (root / "client-stop").touch()
+                else:
+                    management.sendall(b"client-deny " + b" ".join(uid) + b" rejected\n")
+                assert client.wait(timeout=18) == 0
+                assert b"tvxovpn0" not in check("ip", "link")
+                for flag in ["client-stop", "client-ready"]:
+                    (root / flag).unlink(missing_ok=True)
+        stop(server)
+        path.unlink(missing_ok=True)
+        print("PASS OpenVPN", proto, "mutual TLS, password, HTTPS, UDP, DNS, authentication rejection", flush=True)
+
+
 def wireguard(out, ns, root):
     wg = Path(os.environ["TVX_WG"])
     assert wg.is_absolute() and not wg.is_symlink()
@@ -256,6 +357,8 @@ def run(out, root, children):
     probes = [(A, 13000), (DNS, 53), (AAAA, 13000)]
     for dest in probes:
         datagram(*dest)
+    if os.environ.get("TVX_OVPN"):
+        openvpn(out, ns, root, start)
     if os.environ.get("TVX_WG"):
         wireguard(out, ns, root)
     before = snapshot()

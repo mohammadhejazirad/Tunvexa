@@ -89,3 +89,10 @@ package: cross
 soak: build
 	sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"
 	unshare --map-current-user --keep-caps --net sh -eu -c 'ip link set lo up; exec setpriv --ambient-caps=-all --inh-caps=-all --no-new-privs env TVX_SAMPLE_SECONDS=86400 python3 -u scripts/cli-test.py "$$1"' soak "$(OUT)/tunvexa"
+
+.PHONY: network-openvpn
+network-openvpn: build
+	sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"
+	go test -c -o "$(OUT)/network.test" ./internal/network
+	go test -c -o "$(OUT)/engine.test" ./internal/engine
+	TVX_OVPN=1 python3 scripts/network-test.py "$(OUT)"

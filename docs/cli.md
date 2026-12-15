@@ -90,3 +90,7 @@ Use `--listen ::1` for IPv6 loopback or keep IPv4 loopback. `--mixed-port 10808`
 `profiles import --format wireguard --file "$config"` accepts a private local file with one interface and up to 64 peers. Use numeric endpoints, unique canonical AllowedIPs, address prefixes, optional preshared keys, MTU, DNS IPs and PersistentKeepalive. Scripts, duplicate fields and unknown directives are rejected. The vault encrypts the settings. Use `profiles edit ID --format wireguard --file "$config" --yes` for replacement. Subscription import cannot select this format. WireGuard entries cannot be used as proxy outbounds. Native connectivity currently requires the isolated test harness.
 
 `engines list` checks the bundled worker and the system wg path against pinned files. The list distinguishes checks from supported operations. To check a separately acquired lab tool use `engines verify --engine wireguard --file "$wg"` with an absolute path.
+
+## Local OpenVPN files
+
+`profiles import --format openvpn --file "$config"` requires an inline client profile. The reviewed subset accepts client, dev tun, proto udp or tcp-client, a numeric remote and port, remote-cert-tls server, verify-x509-name with an exact name, optional nobind and inline ca, cert, key and optional auth-user-pass blocks. External file paths, scripts, plugins and imported management directives are refused. Credentials are encrypted in the vault. The Linux client adapter has only been exercised inside the network lab.

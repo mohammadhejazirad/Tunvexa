@@ -23,3 +23,5 @@ func StartManaged(Spec, bool) (State, error)       { return State{}, unavailable
 func Reconnect(string) (State, error)              { return State{}, unavailable }
 
 func VerifyWireGuard(context.Context, string) error { return unavailable }
+
+func verifyOpenVPN() bool { return false }

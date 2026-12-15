@@ -48,8 +48,8 @@ func (a Runtime) TestGroup(ctx context.Context, group string) ([]engine.Observat
 			}
 			specs = append(specs, engine.Spec{Core: a.Core, Out: r.Out, ID: r.Meta.ID, Probe: a.Probe})
 			err := s.usable(r.Meta)
-			if r.WG != nil {
-				err = ErrWireGuard
+			if r.WG != nil || len(r.OVPN) > 0 {
+				err = ErrNative
 			}
 			results = append(results, engine.Observation{ID: r.Meta.ID, Failure: domain.Public(err)})
 		}

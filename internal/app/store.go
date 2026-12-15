@@ -20,6 +20,7 @@ type Store struct {
 	Pass []byte
 }
 type record struct {
+	OVPN     []byte            `json:",omitempty"`
 	WG       *wireguard.Config `json:",omitempty"`
 	Meta     domain.Profile
 	Out      profiles.Outbound
@@ -88,8 +89,8 @@ func (s Store) Resolve(id string) (out profiles.Outbound, err error) {
 				if err := state.usable(r.Meta); err != nil {
 					return err
 				}
-				if r.WG != nil {
-					return ErrWireGuard
+				if r.WG != nil || len(r.OVPN) > 0 {
+					return ErrNative
 				}
 				out = r.Out
 				return out.Validate()
@@ -154,8 +155,8 @@ func (s Store) ImportAs(data []byte, dry bool, format, group string) (d Diff, er
 	if group != "" && !domain.Name(group) {
 		return d, domain.Fail(domain.Invalid, "Invalid group name.")
 	}
-	if format == "wireguard" {
-		return s.importWG(data, dry, group)
+	if native(format) {
+		return s.importNative(data, dry, group, format)
 	}
 	nodes, e := profiles.ParseAs(data, format)
 	if e != nil {
