@@ -2,6 +2,9 @@ package app
 
 import (
 	"context"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"runtime"
 	"runtime/debug"
 
@@ -77,15 +80,35 @@ func (a Runtime) connection(id string) (profiles.Outbound, string, error) {
 	return out, binding, err
 }
 
+// The service offer intentionally contains no credentials. Bind the CLI's
+// approval to the selected vault record as well, so a refresh, edit or
+// different profile with the same approved endpoint requires a new review.
+func tunnelApproval(offer, binding string) string {
+	if !storage.ValidBinding(offer) || !storage.ValidBinding(binding) {
+		return ""
+	}
+	mac := hmac.New(sha256.New, []byte(binding))
+	mac.Write([]byte("tunnel-approval-v1\x00" + offer))
+	return hex.EncodeToString(mac.Sum(nil))
+}
+
 func (a Runtime) TunnelPlan(ctx context.Context, id string) (network.Plan, error) {
-	out, err := a.Store.Resolve(id)
+	out, binding, err := a.Store.resolveBound(id)
 	if err != nil {
 		return network.Plan{}, err
 	}
-	return network.ReviewTunnel(ctx, out)
+	p, err := network.ReviewTunnel(ctx, out)
+	if err != nil {
+		return network.Plan{}, err
+	}
+	p.Approval = tunnelApproval(p.Approval, binding)
+	if p.Approval == "" {
+		return network.Plan{}, domain.Fail(domain.Policy, "Tunnel plan could not be verified.")
+	}
+	return p, nil
 }
 func (a Runtime) StartTunnel(ctx context.Context, id, plan string, retry bool) (engine.State, error) {
-	out, err := a.Store.Resolve(id)
+	out, binding, err := a.Store.resolveBound(id)
 	if err != nil {
 		return engine.State{}, err
 	}
@@ -93,8 +116,8 @@ func (a Runtime) StartTunnel(ctx context.Context, id, plan string, retry bool) (
 	if e != nil {
 		return engine.State{}, e
 	}
-	if current.Approval == "" || current.Approval != plan {
+	if !storage.ValidBinding(plan) || !hmac.Equal([]byte(tunnelApproval(current.Approval, binding)), []byte(plan)) {
 		return engine.State{}, domain.Fail(domain.Policy, "Tunnel plan changed. Review a fresh dry run before activation.")
 	}
-	return engine.StartTunnel(a.Store.Dir, id, plan, out, retry)
+	return engine.StartTunnel(a.Store.Dir, id, current.Approval, out, retry)
 }

@@ -119,3 +119,29 @@ func TestBackupAndRestore(t *testing.T) {
 		t.Fatal("credential lost", e)
 	}
 }
+
+func TestTunnelApprovalScope(t *testing.T) {
+	key := []byte("test-only workspace key")
+	offer := strings.Repeat("a", 64)
+	r := record{Meta: domain.Profile{ID: "source-one"}, Out: profiles.Outbound{Type: "trojan", Server: "edge.example", Port: 443, Password: "test", TLS: &profiles.TLS{Enabled: true}}}
+	binding := r.binding(key)
+	original := tunnelApproval(offer, binding)
+	if len(original) != 64 || original == offer || original == binding || original != tunnelApproval(offer, binding) {
+		t.Fatal("invalid approval")
+	}
+	if tunnelApproval("", binding) != "" || tunnelApproval(offer, "") != "" {
+		t.Fatal("missing binding accepted")
+	}
+	changed := r
+	changed.Out.Password = "rotated"
+	clone := r
+	clone.Meta.ID = "source-two"
+	for _, next := range []string{
+		tunnelApproval(strings.Repeat("b", 64), binding), tunnelApproval(offer, changed.binding(key)),
+		tunnelApproval(offer, clone.binding(key)), tunnelApproval(offer, r.binding([]byte("another workspace"))),
+	} {
+		if original == next {
+			t.Fatal("approval survived a network, profile or workspace change")
+		}
+	}
+}

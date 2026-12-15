@@ -280,6 +280,7 @@ def populate(root, out):
                  for name, port in (("vless", 14443), ("vmess", 14444))]
     (root / "root/peer.json").write_text(json.dumps(dict(inbounds=listeners, outbounds=[dict(type="direct")])))
     (root / "root/vless").write_text(f"vless://{ident}@{remote}:14443?security=tls&sni=peer.test")
+    (root / "root/rotated").write_text(f"vless://{uuid.uuid4()}@{remote}:14443?security=tls&sni=peer.test")
     vmess = dict(v="2", ps="split", add=remote, port="14444", id=ident, aid="0", net="tcp",
                  type="none", tls="tls", sni="peer.test", scy="auto")
     (root / "root/vmess").write_bytes(b"vmess://" + base64.b64encode(json.dumps(vmess).encode()))

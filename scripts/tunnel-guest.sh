@@ -158,6 +158,13 @@ for proto in vless vmess; do
     printf 'nameserver 198.18.0.53\n' >/etc/resolv.conf
     safe
     if [ "$proto" = vless ]; then
+        cli profiles edit "$id" --stdin --yes </root/rotated >/dev/null
+        code=0
+        start_tunnel >/dev/null || code=$?
+        test "$code" = 7
+        safe
+        cli profiles edit "$id" --stdin --yes </root/vless >/dev/null
+        echo "PASS rejected credential rotation after review without network changes"
         policy 1400 3000000000
         plan=$(review | sed -n 's/.*"plan_id":"\([0-9a-f]*\)".*/\1/p')
         launch
