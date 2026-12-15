@@ -172,7 +172,8 @@ func TestApprovedTunnelCarriers(t *testing.T) {
 		{"hysteria2", "", "", "udp"}, {"tuic", "", "", "udp"},
 		{"vmess", "", "xtls-rprx-vision", ""}, {"vless", "ws", "xtls-rprx-vision", ""},
 		{"vless", "xhttp", "", ""}, {"anytls", "ws", "", ""}, {"tuic", "grpc", "", ""},
-		{"trojan", "httpupgrade", "", ""}, {"socks", "", "", ""}, {"http", "", "", ""},
+		{"trojan", "httpupgrade", "", "tcp"}, {"trojan", "httpupgrade", "xtls-rprx-vision", ""},
+		{"trojan", "xhttp", "", ""}, {"socks", "", "", ""}, {"http", "", "", ""},
 		{"vless", "", "other", ""}, {"unknown", "", "", ""},
 	} {
 		a := activation{Protocol: profile.protocol, Transport: profile.transport, Flow: profile.flow}
@@ -211,5 +212,40 @@ func TestShadowsocksApproval(t *testing.T) {
 	o.Config.Policy.Carrier = "udp"
 	if o.matches(out) {
 		t.Fatal("incomplete policy")
+	}
+}
+
+func TestTrojanHTTPUpgradeApproval(t *testing.T) {
+	cfg := guardConfig{
+		Version: 2, UID: 1000, SSH: "192.0.2.2 34444 192.0.2.1 43210",
+		Policy: Policy{Endpoint: netip.MustParseAddrPort("192.0.2.2:443"), MTU: 1400, Carrier: "tcp", Confirmation: time.Minute},
+		Activation: &activation{
+			Protocol: "trojan", SNI: "peer.test", Transport: "httpupgrade",
+			IPv4: netip.MustParseAddrPort("198.18.1.10:18443"), IPv6: netip.MustParseAddrPort("[2001:db8:1::10]:18443"),
+		},
+	}
+	offer := serviceOffer{Config: cfg, Device: "eth0", Cookie: 1}
+	out := profiles.Outbound{Type: "trojan", Server: "192.0.2.2", Port: 443, Password: "temporary",
+		TLS: &profiles.TLS{Enabled: true, SNI: "peer.test"}, Transport: &profiles.Transport{Type: "httpupgrade", Path: "/lab"}}
+	if !offer.matches(out) {
+		t.Fatal("approved Trojan transport refused")
+	}
+	for _, change := range []func(*profiles.Outbound){
+		func(v *profiles.Outbound) { v.TLS = nil },
+		func(v *profiles.Outbound) { v.TLS = &profiles.TLS{Enabled: true, SNI: "other.test"} },
+		func(v *profiles.Outbound) { v.Transport = nil },
+		func(v *profiles.Outbound) { v.Transport = &profiles.Transport{Type: "ws", Path: "/lab"} },
+		func(v *profiles.Outbound) { v.Port++ },
+	} {
+		candidate := out
+		change(&candidate)
+		if offer.matches(candidate) {
+			t.Fatal("unapproved change accepted")
+		}
+	}
+	id := offer.id()
+	offer.Config.Activation.Transport = ""
+	if offer.id() == id || offer.matches(out) {
+		t.Fatal("prior TCP approval covered HTTPUpgrade")
 	}
 }

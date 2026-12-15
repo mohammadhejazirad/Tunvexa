@@ -17,7 +17,7 @@ from guest_modules import populate_modules
 # Only combinations with an explicit network-service carrier rule.
 EXTRA = ("vless-vision", "vless-ws", "vless-grpc", "vless-httpupgrade",
          "vmess-ws", "vmess-grpc", "vmess-httpupgrade", "trojan", "trojan-ws",
-         "trojan-grpc", "anytls", "hysteria2", "tuic", "shadowsocks", "ss2022")
+         "trojan-grpc", "trojan-httpupgrade", "anytls", "hysteria2", "tuic", "shadowsocks", "ss2022")
 
 KERNEL = "f913bd9c704ac8a5fc7f06603d8edc5f93714e9ebadade2a846c4cb0beb410a3"
 
