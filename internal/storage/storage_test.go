@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -150,7 +151,7 @@ func TestIntent(t *testing.T) {
 	if e := os.Chmod(dir, 0700); e != nil {
 		t.Fatal(e)
 	}
-	token := "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+	token := strings.Repeat("0123456789abcdef", 4)
 	file := dir + "/intent"
 	check := func(want Intent) {
 		t.Helper()
