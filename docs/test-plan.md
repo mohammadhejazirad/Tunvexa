@@ -40,6 +40,7 @@ A checked item represents a narrow development result. Every gate remains open u
 - [x] Authenticate journals with a private key. Exercise seven SIGKILL points, tamper refusal and repeated recovery followed by SSH checks.
 - [x] Restrict the standalone watchdog to CAP_NET_ADMIN. Test PID, UID, stale confirmation, additional descriptors, competing workspace, retained TUN, SIGTERM, short guest sleep and expiry during longer sleep.
 - [x] Use the real CLI and systemd socket to recover an interrupted signed lease in KVM. Verify both SSH logins and idempotence. Deny another UID even with group access.
+- [x] Exercise opt-in supervised restart, refusal of failed authorization, retry exhaustion and periodic renewal for full VLESS and split VMess under the isolated coordinator.
 - [ ] Test least-privilege service installation, driver identity, default owner exclusivity, full and split policies, IPv4/IPv6, MTU, endpoint exclusion, management route discovery, DNS, firewall and leak read-back.
 - [ ] Confirm an independent rollback watchdog and owner-aware recovery across SSH loss, stale generation, concurrent changes, crash, suspend, reboot, interface change and failed reconnect. Use disposable VMs with out-of-band consoles. Never test route replacement on an unmanaged remote host.
 
