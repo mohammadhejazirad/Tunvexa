@@ -73,6 +73,7 @@ func FuzzMigration(f *testing.F) {
 func TestMigrationFamilies(t *testing.T) {
 	const id = "11111111-1111-4111-8111-111111111111"
 	for _, entry := range []string{
+		`"ConfigType":1,"Password":"` + id + `","Network":"grpc","Path":"lab","StreamSecurity":"tls","SNI":"one.example"`,
 		`"ConfigType":1,"Password":"` + id + `","Network":"ws","Path":"/live","StreamSecurity":"tls","SNI":"one.example","RequestHost":"two.example","Security":"aes-128-gcm"`,
 		`"ConfigType":3,"Password":"a:b","ProtocolExtra":{"ssMethod":"aes-128-gcm"}`,
 		`"ConfigType":4,"Username":"name","Password":"p@ss"`,

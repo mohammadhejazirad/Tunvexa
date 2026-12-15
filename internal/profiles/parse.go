@@ -457,11 +457,30 @@ func vmess(data string) (Node, error) {
 	if err != nil {
 		return Node{}, err
 	}
+	defer clear(b)
 	var v struct {
-		V, Ps, Add, ID, Net, Type, Host, Path, TLS, SNI, Scy, Alpn string
-		Port, Aid                                                  json.Number
+		Ps, Add, ID, Net, Type, Host, Path, TLS, SNI, Scy, Alpn string
+		Insecure, FP, VCN, PCS                                  string
+		V, Port, Aid                                            json.Number
 	}
-	if strictJSON(b, &v) != nil || v.V != "2" || v.Aid != "" && v.Aid != "0" || v.Type != "" && v.Type != "none" {
+	if strictJSON(b, &v) != nil || v.V != "2" || v.Aid != "" && v.Aid != "0" {
+		return Node{}, unsupported
+	}
+	if v.Insecure != "" && v.Insecure != "0" {
+		return Node{}, unsafe
+	}
+	if v.FP != "" || v.VCN != "" || v.PCS != "" {
+		return Node{}, unsupported
+	}
+	// VMess v2 encodes the gRPC service in path. Authority and
+	// multi-stream mode cannot be represented by this adapter.
+	service := ""
+	if v.Net == "grpc" {
+		if v.Host != "" || v.Type != "" && v.Type != "none" && v.Type != "gun" {
+			return Node{}, unsupported
+		}
+		service, v.Path = v.Path, ""
+	} else if v.Type != "" && v.Type != "none" {
 		return Node{}, unsupported
 	}
 	p, e := strconv.ParseUint(v.Port.String(), 10, 16)
@@ -480,6 +499,6 @@ func vmess(data string) (Node, error) {
 	} else if v.TLS != "" && v.TLS != "none" || v.SNI+v.Alpn != "" {
 		return Node{}, unsupported
 	}
-	o.Transport, e = transport(v.Net, v.Path, v.Host, "")
+	o.Transport, e = transport(v.Net, v.Path, v.Host, service)
 	return Node{Label: v.Ps, Out: o}, e
 }

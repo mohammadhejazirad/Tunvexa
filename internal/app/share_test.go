@@ -44,9 +44,7 @@ func TestVMessShare(t *testing.T) {
 	r := record{Meta: domain.Profile{Label: "Lab"}, Out: profiles.Outbound{Type: "vmess", UUID: "11111111-1111-4111-8111-111111111111", Server: "example.org", Port: 443, Security: "auto", TLS: &profiles.TLS{Enabled: true, ALPN: []string{"h2", "http/1.1"}, SNI: "edge.example"}, Transport: &profiles.Transport{Type: "ws", Path: "/ws", Headers: map[string]string{"Host": "edge.example"}}}}
 	roundTrip(t, r)
 	r.Out.Transport = &profiles.Transport{Type: "grpc", Service: "lab"}
-	if raw, err := shareURI(r); err == nil || raw != "" {
-		t.Fatal("lossy VMess conversion")
-	}
+	roundTrip(t, r)
 	r.Out.Transport = nil
 	r.Out.TLS.ALPN = []string{"comma,in-token"}
 	if raw, err := shareURI(r); err == nil || raw != "" {

@@ -109,7 +109,15 @@ func shareURI(r record) (string, error) {
 		if o.TLS != nil {
 			tls = "tls"
 		}
-		payload, e := json.Marshal(map[string]string{"v": "2", "ps": r.Meta.Label, "add": o.Server, "port": strconv.Itoa(int(o.Port)), "id": o.UUID, "aid": "0", "net": o.Network(), "type": "none", "host": q.Get("host"), "path": q.Get("path"), "tls": tls, "sni": q.Get("sni"), "alpn": q.Get("alpn"), "scy": o.Security})
+		mode, path := "none", q.Get("path")
+		if o.Network() == "grpc" {
+			mode, path = "gun", o.Transport.Service
+		}
+		payload, e := json.Marshal(map[string]string{
+			"v": "2", "ps": r.Meta.Label, "add": o.Server, "port": strconv.Itoa(int(o.Port)),
+			"id": o.UUID, "aid": "0", "net": o.Network(), "type": mode, "host": q.Get("host"),
+			"path": path, "tls": tls, "sni": q.Get("sni"), "alpn": q.Get("alpn"), "scy": o.Security,
+		})
 		if e != nil {
 			return "", unsupported
 		}
