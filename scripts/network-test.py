@@ -2,6 +2,7 @@
 import array
 import base64
 import hashlib
+import http.client as http_client
 import http.server
 import json
 import os
@@ -20,6 +21,9 @@ import uuid
 
 HERE = Path(__file__).resolve()
 NS = "/proc/self/ns/net"
+SOAK = int(os.environ.get("TVX_NETWORK_SECONDS", "0"))
+if SOAK and not 60 <= SOAK <= 86400:
+    raise ValueError("Network soak duration must be from 60 to 86400 seconds")
 CLIENT, PEER = "192.0.2.1", "192.0.2.2"
 # The public-address policy must be exercised without Internet access. The
 # provider address belongs only to lo inside the detached server namespace.
@@ -309,7 +313,7 @@ def run(out, root, children):
     (root / "resolv").write_text("nameserver " + DNS + "\n")
     check("mount", "--bind", root / "resolv", "/etc/resolv.conf")
     ip("link", "set", "lo", "up")
-    host = start("unshare", "--net", "sleep", "240")
+    host = start("unshare", "--net", "sleep", str(SOAK + 240))
     until(lambda: os.readlink(f"/proc/{host.pid}/ns/net") != os.readlink(NS))
     ns = ["nsenter", "-t", str(host.pid), "-n"]
     ip("link", "add", "tvxlab", "type", "veth", "peer", "name", "server")
@@ -328,7 +332,7 @@ def run(out, root, children):
     nft("add", "table", "inet", "unrelated")
     check("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", root / "identity")
     check("openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048", "-subj", "/CN=probe.test",
-          "-addext", f"subjectAltName=IP:{A},IP:{AAAA},DNS:feed.test", "-days", "1",
+          "-addext", f"subjectAltName=IP:{A},IP:{AAAA},DNS:feed.test", "-days", "3",
           "-keyout", "key", "-out", "cert", stderr=sp.DEVNULL)
     (root / "body").write_bytes(secrets.token_bytes(32768))
     start(*ns, sys.executable, HERE, "serve", root)
@@ -455,7 +459,7 @@ def run(out, root, children):
 
     # Keep an actual VLESS service running across management disconnect and
     # loss of the peer interface. Only the detached server veth goes down.
-    if os.environ.get("TVX_LINK_LOSS") == "1":
+    if SOAK or os.environ.get("TVX_LINK_LOSS") == "1":
         daemon = start(*controller, "daemon", "run", stdin=sp.DEVNULL, env=env,
                        stdout=sp.DEVNULL, stderr=sp.DEVNULL, start_new_session=True)
         until(lambda: cli("service", "status")["running"])
@@ -468,38 +472,93 @@ def run(out, root, children):
         record_management()
         assert cli("status")["connected_at"] == first
         cli("doctor", "--check-network", "--probe", probe)
-        started = time.monotonic()
-        check(*ns, "ip", "link", "set", "server", "down")
-        try:
-            until(lambda: b"NO-CARRIER" in ip("link", "show", "tvxlab"))
-            cli("doctor", "--check-network", "--probe", probe, success=False)
-            while cli("status")["state"] != "Reconnecting":
-                if time.monotonic() - started > 44:
-                    raise RuntimeError("Managed session did not detect carrier loss")
-                time.sleep(.15)
-            marker = root / "forbidden-child"
-            refusal = sp.run([*controller, "exec", "--", sys.executable, "-c",
-                              "import pathlib, sys; pathlib.Path(sys.argv[1]).touch()", marker],
-                             env=env, capture_output=True, timeout=5)
-            assert refusal.returncode == 5 and not marker.exists()
-        finally:
-            check(*ns, "ip", "link", "set", "server", "up")
-            check(*ns, "ip", "-6", "addr", "replace", "2001:db8:2::2/64", "dev", "server", "nodad")
-        restored = time.monotonic()
-        until(lambda: cli("status")["state"] == "Connected")
-        state = cli("status")
-        assert state["connected_at"] != first and state["profile_id"] == identifier and state["daemon"]
-        timings = cli("doctor", "--check-network", "--probe", probe)["network_check"]
-        for path in ("socks5", "http_connect"):
-            assert timings[path]["tls_us"] > 0
-        heartbeat(session)
-        stop(ssh())
-        print(f"PASS managed VLESS, SSH reconnection, carrier loss for {restored-started:.2f}s, "
-              f"child refusal and automatic dual HTTPS recovery in {time.monotonic()-restored:.2f}s",
-              flush=True)
+
+        def interrupt_link(first):
+            started = time.monotonic()
+            check(*ns, "ip", "link", "set", "server", "down")
+            try:
+                until(lambda: b"NO-CARRIER" in ip("link", "show", "tvxlab"))
+                cli("doctor", "--check-network", "--probe", probe, success=False)
+                while cli("status")["state"] != "Reconnecting":
+                    if time.monotonic() - started > 44:
+                        raise RuntimeError("Managed session did not detect carrier loss")
+                    time.sleep(.15)
+                marker = root / "forbidden-child"
+                refusal = sp.run([*controller, "exec", "--", sys.executable, "-c",
+                                  "import pathlib, sys; pathlib.Path(sys.argv[1]).touch()", marker],
+                                 env=env, capture_output=True, timeout=5)
+                assert refusal.returncode == 5 and not marker.exists()
+            finally:
+                check(*ns, "ip", "link", "set", "server", "up")
+                check(*ns, "ip", "-6", "addr", "replace", "2001:db8:2::2/64", "dev", "server", "nodad")
+            restored = time.monotonic()
+            until(lambda: cli("status")["state"] == "Connected")
+            state = cli("status")
+            assert state["connected_at"] != first and state["profile_id"] == identifier and state["daemon"]
+            timings = cli("doctor", "--check-network", "--probe", probe)["network_check"]
+            for path in ("socks5", "http_connect"):
+                assert timings[path]["tls_us"] > 0
+            heartbeat(session)
+            stop(ssh())
+            print(f"PASS managed VLESS, SSH reconnection, carrier loss for {restored-started:.2f}s, "
+                  f"child refusal and automatic dual HTTPS recovery in {time.monotonic()-restored:.2f}s",
+                  flush=True)
+            return state["connected_at"]
+
+        def sample(timestamp, elapsed):
+            heartbeat(session)
+            state = cli("status")
+            assert state["state"] == "Connected" and state["connected_at"] == timestamp
+            assert state["profile_id"] == identifier and state["daemon"]
+            http_port = state["ports"]["http"]
+            trust = ssl.create_default_context(cafile=str(root / "cert"))
+            conn = http_client.HTTPSConnection("127.0.0.1", http_port, timeout=6, context=trust)
+            try:
+                conn.set_tunnel(A, 18443)
+                conn.request("GET", "/")
+                reply = conn.getresponse()
+                assert reply.status == 200 and reply.read() == (root / "body").read_bytes()
+            finally:
+                conn.close()
+            tasks = Path(f"/proc/{daemon.pid}/task")
+            ids = {int(pid) for source in tasks.glob("*/children") for pid in source.read_text().split()}
+            assert len(ids) == 1
+            for role, pid in (("daemon", daemon.pid), ("worker", ids.pop())):
+                base = Path(f"/proc/{pid}")
+                rss = int((base / "statm").read_text().split()[1]) * os.sysconf("SC_PAGE_SIZE")
+                fds = len(list((base / "fd").iterdir()))
+                assert rss > 0 and fds > 0
+                print(f"elapsed={elapsed:.1f} process={role} rss={rss} fds={fds}", flush=True)
+
+        start_time = time.monotonic()
+        if SOAK:
+            # There is no direct client path to the HTTPS origin.
+            ip("route", "add", "prohibit", A + "/32")
+            sample(first, 0)
+        cycles = 0
+        while True:
+            first = interrupt_link(first)
+            cycles += 1
+            if not SOAK:
+                break
+            due = start_time + min(cycles * 3600, SOAK)
+            while True:
+                sample(first, time.monotonic() - start_time)
+                wait = due - time.monotonic()
+                if wait <= 0:
+                    break
+                time.sleep(min(wait, 60))
+            if time.monotonic() - start_time >= SOAK:
+                break
         cli("disconnect")
         until(lambda: cli("status")["state"] == "Disconnected")
         stop(daemon)
+        assert daemon.returncode == 0
+        if SOAK:
+            ip("route", "del", "prohibit", A + "/32")
+            assert time.monotonic() - start_time >= SOAK and cycles == (SOAK + 3599) // 3600
+            print(f"PASS {SOAK} seconds of managed VLESS with {cycles} carrier outages", flush=True)
+            return
 
     def snapshot():
         return (ip("-j", "-4", "rule"), ip("-j", "-6", "rule"), ip("-j", "-4", "route", "show", "table", "main"),
@@ -725,4 +784,4 @@ if __name__ == "__main__":
                        TVX_MOUNT=os.readlink("/proc/self/ns/mnt"))
             sp.run(["unshare", "--map-current-user", "--keep-caps", "--net", "--mount",
                     "--propagation", "private", sys.executable, HERE, "isolated", out],
-                   env=env, check=True, timeout=180)
+                   env=env, check=True, timeout=SOAK + 180)

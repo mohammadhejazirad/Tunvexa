@@ -159,3 +159,9 @@ alpine-test: package
 systemd-vm: build
 	test -n "$(LAB_KERNEL)"
 	python3 scripts/systemd-vm.py "$(OUT)" "$(LAB_KERNEL)"
+
+.PHONY: network-soak
+network-soak: build
+	sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"
+	go test -c -o "$(OUT)/network.test" ./internal/network
+	TVX_NETWORK_SECONDS=86400 python3 -u scripts/network-test.py "$(OUT)"
