@@ -6,13 +6,16 @@ import http.server
 import json
 import os
 from pathlib import Path
+import pty
 import secrets
+import select
 import signal
 import socket
 import ssl
 import subprocess
 import sys
 import tempfile
+import termios
 import threading
 import time
 
@@ -136,17 +139,25 @@ proxy-groups:
         assert len(members) == 1 and members[0]["groups"] == ["Office", "Team"]
         assert call("profiles", "test", members[0]["id"], "--probe", url, "--http-port",
                     str(http_port), "--socks-port", str(socks))["state"] == "Disconnected"
-        local = call("profiles", "clone", identifier, "--name", "Batch second")["id"]
-        call("profiles", "group", local, "--name", "Team")
-        for _ in range(10):
+        ids = [members[0]["id"]]
+        for i in range(3):
+            local = call("profiles", "clone", identifier, "--name", f"Batch local {i}")["id"]
+            call("profiles", "group", local, "--name", "Team")
+            ids.append(local)
+        rounds = int(os.environ.get("TVX_BATCH_ROUNDS", "10"))
+        assert 10 <= rounds <= 250
+        for _ in range(rounds):
             samples = call("profiles", "batch", "--group", "Team", "--probe", url)
-            assert [s["profile_id"] for s in samples] == [members[0]["id"], local]
+            assert [s["profile_id"] for s in samples] == ids
             for sample in samples:
                 if "error" in sample:
                     raise RuntimeError("Batch probe failed", sample["error"])
-                assert sample["verified_at"] and sample["timings"]["http_connect"]["tls_us"] > 0
-        call("profiles", "delete", local, "--yes")
-        print("PASS concurrent authenticated probes of subscription and local profiles")
+                assert sample["verified_at"]
+                for name in ("socks5", "http_connect"):
+                    assert sample["timings"][name]["tls_us"] > 0
+        for local in ids[1:]:
+            call("profiles", "delete", local, "--yes")
+        print(f"PASS {rounds} four-profile batches with authenticated SOCKS5 and HTTP probes")
         call("subs", "remove", sid, "--yes")
         assert call("subs", "list") == []
         assert len(call("profiles", "list")) == 1
@@ -245,18 +256,37 @@ sys.stdout.buffer.write(conn.getresponse().read())
             assert process.returncode == 0 and not err and secret.encode() not in out
         print("PASS authenticated mixed IPv4 and IPv6 loopback, anonymous SOCKS and HTTP refused")
         daemon_args = [binary, "--data-dir", directory / "storage", "daemon", "run"]
-        process = subprocess.Popen(daemon_args, env=env, stdout=subprocess.PIPE,
-                                   stderr=subprocess.PIPE, start_new_session=True)
-        for _ in range(50):
-            if call("service", "status")["running"]:
-                break
-            time.sleep(.1)
-        else:
+        control = directory / "storage/foreground.sock"
+
+        def start_idle(prior=None):
+            nonlocal process
+            process = subprocess.Popen(daemon_args, env=env, stdout=subprocess.PIPE,
+                                       stderr=subprocess.PIPE, start_new_session=True)
+            for _ in range(50):
+                if process.poll() is not None:
+                    raise RuntimeError("Daemon exited during startup")
+                try:
+                    meta = control.lstat()
+                except FileNotFoundError:
+                    time.sleep(.05)
+                    continue
+                if (meta.st_mode & 0o777 == 0o600 and meta.st_ctime_ns != prior
+                        and call("service", "status")["running"]):
+                    idle = call("status")
+                    assert idle["daemon"] and idle["state"] == "Disconnected"
+                    assert not idle["profile_id"] and "connected_at" not in idle
+                    return
+                time.sleep(.1)
             raise TimeoutError("Daemon failed to start")
+
+        def request():
+            assert call("connect", "--profile", identifier, "--mode", "proxy", "--daemon",
+                        "--auto-reconnect", "--probe", url, "--http-port", str(http_port),
+                        "--socks-port", str(socks))["state"] == "Validating"
+
+        start_idle()
         requested = time.monotonic()
-        assert call("connect", "--profile", identifier, "--mode", "proxy", "--daemon",
-                    "--auto-reconnect", "--probe", url, "--http-port", str(http_port),
-                    "--socks-port", str(socks))["state"] == "Validating"
+        request()
 
         def connected(previous=None):
             for _ in range(100):
@@ -271,20 +301,26 @@ sys.stdout.buffer.write(conn.getresponse().read())
         print(f"Managed connection with vault unlock and polling: {(time.monotonic()-requested)*1000:.2f} ms")
         assert call("reconnect")["state"] == "Reconnecting"
         second = connected(first)
-        children = {int(pid) for source in Path(f"/proc/{process.pid}/task").glob("*/children")
-                    for pid in source.read_text().split()}
-        assert len(children) == 1
-        os.kill(children.pop(), signal.SIGKILL)
+
+        def worker():
+            ids = {int(pid) for source in Path(f"/proc/{process.pid}/task").glob("*/children")
+                   for pid in source.read_text().split()}
+            assert len(ids) == 1
+            return ids.pop()
+
+        def verify_paths(timestamp):
+            check = call("doctor", "--check-network", "--probe", url)["network_check"]
+            for name in ("socks5", "http_connect"):
+                assert check[name]["tls_us"] > 0
+            status = call("status")
+            assert status["daemon"] and status["state"] == "Connected"
+            assert status["connected_at"] == timestamp and status["profile_id"] == identifier
+
+        os.kill(worker(), signal.SIGKILL)
         latest = connected(second)
         duration = int(os.environ.get("TVX_SAMPLE_SECONDS", "0"))
         if duration:
             from statistics import median
-
-            def worker():
-                ids = {int(pid) for source in Path(f"/proc/{process.pid}/task").glob("*/children")
-                       for pid in source.read_text().split()}
-                assert len(ids) == 1
-                return ids.pop()
 
             def cpu(pid):
                 values = Path(f"/proc/{pid}/stat").read_text().split()
@@ -384,7 +420,58 @@ sys.stdout.buffer.write(conn.getresponse().read())
                     restart_at += 1800
             assert time.monotonic() >= deadline
             print(f"PASS measured {duration} seconds with {attempts} scheduled restarts", flush=True)
-        assert call("doctor", "--check-network", "--probe", url)["network_check"]
+        verify_paths(latest)
+        current_worker = worker()
+        # The dashboard has no passphrase or connection ownership.
+        master, slave = pty.openpty()
+        try:
+            termios.tcsetwinsize(slave, (30, 110))
+            dashboard = subprocess.Popen([binary, "--daemon", "--ascii", "--no-color",
+                                          "--data-dir", directory / "storage"],
+                                         stdin=slave, stdout=slave, stderr=slave,
+                                         start_new_session=True, env=dict(env, TERM="xterm-256color"))
+            try:
+                captured = bytearray()
+                deadline = time.monotonic() + 8
+                while b"Proxy connected - apps must use proxy" not in captured or b"DAEMON" not in captured:
+                    if dashboard.poll() is not None or time.monotonic() > deadline or len(captured) > 1 << 20:
+                        raise RuntimeError("Managed dashboard did not display a verified connection")
+                    if select.select([master], [], [], .1)[0]:
+                        captured.extend(os.read(master, 16384))
+                assert password.encode() not in captured
+            finally:
+                dashboard.kill()
+                dashboard.wait(timeout=5)
+            assert dashboard.returncode == -signal.SIGKILL
+        finally:
+            os.close(slave)
+            os.close(master)
+        verify_paths(latest)
+        assert current_worker == worker()
+        print("PASS managed proxy and both HTTPS paths survived dashboard SIGKILL")
+
+        # A pidfd distinguishes the original worker from any later PID reuse.
+        fd = os.pidfd_open(current_worker)
+        try:
+            process.kill()
+            output, errors = process.communicate(timeout=6)
+            assert process.returncode == -signal.SIGKILL and not output and not errors
+            assert select.select([fd], [], [], 5)[0], "Worker survived daemon death"
+        finally:
+            os.close(fd)
+        for port in (socks, http_port):
+            with socket.socket() as sock:
+                sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+                sock.bind((HOST, port))
+                sock.listen(1)
+        prior = control.lstat().st_ctime_ns
+        stale = subprocess.run([*args, "--json", "service", "status"], capture_output=True,
+                               timeout=4, env=env)
+        assert stale.returncode == 7 and not stale.stderr and not json.loads(stale.stdout)["ok"]
+        start_idle(prior)
+        request()
+        verify_paths(connected(latest))
+        print("PASS active daemon SIGKILL, worker exit, port release, idle restart and explicit reconnection")
         assert call("disconnect")["state"] == "Disconnecting"
         for _ in range(50):
             if call("status")["state"] == "Disconnected":
@@ -411,5 +498,7 @@ sys.stdout.buffer.write(conn.getresponse().read())
 
 
 if __name__ == "__main__":
+    if not __debug__ or not os.geteuid():
+        sys.exit("Run unprivileged with assertions enabled")
     with tempfile.TemporaryDirectory() as tmp:
         run(Path(sys.argv[1]).absolute(), Path(tmp))
