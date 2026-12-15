@@ -20,7 +20,7 @@ func (p *panel) KeyMap() tui.KeyMap {
   tui.On(tui.Rune('q'),back), tui.On(tui.KeyEscape,back), tui.On(tui.KeyCtrlC,back),
   tui.On(tui.KeyTab,next),tui.On(tui.KeyLeft,next),tui.On(tui.KeyRight,next),
   tui.On(tui.Rune('i'),func(e tui.KeyEvent){
-   if p.report.OS=="linux" && p.report.Arch=="amd64"{p.page.Set(2)}
+   if p.report.OS=="linux" && (p.report.Arch=="amd64" || p.report.Arch=="arm64"){p.page.Set(2)}
   }),
   tui.On(tui.Rune('y'),func(e tui.KeyEvent){
    if p.page.Get()==2{p.install=true;e.App().Stop()}
@@ -51,7 +51,7 @@ templ (p *panel) Render(){
    <span>Checks are local. No network request was made.</span>
    <br />
    <span>Enter  Portable setup     Esc  Back</span>
-   if p.report.OS=="linux" && p.report.Arch=="amd64"{
+   if p.report.OS=="linux" && (p.report.Arch=="amd64" || p.report.Arch=="arm64"){
     <span>i  Review user installation</span>
    }
   }else if p.page.Get()==2{

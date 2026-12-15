@@ -12,4 +12,4 @@ type Plan struct {
 	Result    string `json:"result"`
 }
 
-var unsupported = domain.Fail(domain.Unsupported, "User installation requires Linux amd64 with a trusted private home.")
+var unsupported = domain.Fail(domain.Unsupported, "User installation requires Linux amd64 or arm64 with a trusted private home.")

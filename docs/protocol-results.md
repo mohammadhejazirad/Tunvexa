@@ -1,9 +1,9 @@
 # Local protocol results
 
-Host Linux 7.0.0-48-generic x86_64. Worker SHA-256 `373810e409f1edbd0630b6abd9c9d861a82791c29b3d3a00e799c207b65a0e5f`.
+Host Linux 7.0.0-48-generic x86_64. Worker SHA-256 `ef0c76066850d6dc1e39b7a0e1be3432e01e8b8307b2eecaf2d6e8f357943b70`.
 
-Peer SHA-256 `916428eb40cb11f5eec2b04ae8e0922c8286a80fb8f6dc3590750e3f1073dc03`.
-The default lab peer includes a [Trojan stream-read fix](provenance.md#trojan-lab-peer). Stock 1.14.9 HTTPUpgrade was intermittent.
+Peer SHA-256 `3ff581e904df6c36f2fa55669fb0fe48a8c8f19f3e88e926081bd6e944f8fa8e`.
+Unmodified sing-box 1.14.9 peer.
 
 Generated from Go test events by `make matrix`. For scope and limitations see [the protocol notes](protocol-matrix.md).
 

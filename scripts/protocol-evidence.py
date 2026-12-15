@@ -80,6 +80,7 @@ report = [
     f"Host {platform.system()} {platform.release()} {platform.machine()}. Worker SHA-256 `{digest}`.",
     "",
     "Peer SHA-256 `" + hashlib.sha256((out / "lab-server").read_bytes()).hexdigest() + "`.",
+    "Unmodified sing-box 1.14.9 peer." if env.get("TVX_STOCK_PEER") == "1" else
     "The default lab peer includes a [Trojan stream-read fix](provenance.md#trojan-lab-peer). Stock 1.14.9 HTTPUpgrade was intermittent.",
     "",
     "Generated from Go test events by `make matrix`. For scope and limitations see [the protocol notes](protocol-matrix.md).",

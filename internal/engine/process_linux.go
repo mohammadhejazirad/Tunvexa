@@ -15,17 +15,23 @@ import (
 	"tunvexa/internal/domain"
 )
 
-// Linux amd64, tools/core/go.mod and build.sh. Changing the build requires
+// Linux amd64 and arm64, tools/core/go.mod and build.sh. Changing the build requires
 // reviewing its provenance and regenerating the digest and integration evidence.
-const digest = "373810e409f1edbd0630b6abd9c9d861a82791c29b3d3a00e799c207b65a0e5f"
-
 func openCore(path string) (*os.File, error) {
-	return checkedFile(path, 24039584, digest)
+	if runtime.GOARCH == "arm64" {
+		return verifyLinuxFile(path, 22151328, "004be49440bf82630ed623613b28f7aab59009e5ca2ebc364e9bd17bd4392559")
+	}
+	return checkedFile(path, 24047776, "ef0c76066850d6dc1e39b7a0e1be3432e01e8b8307b2eecaf2d6e8f357943b70")
 }
 func checkedFile(path string, size int64, expected string) (*os.File, error) {
 	if runtime.GOARCH != "amd64" {
 		return nil, unavailable
 	}
+	return verifyLinuxFile(path, size, expected)
+}
+
+// Callers must select an exact pin for the current Linux architecture first.
+func verifyLinuxFile(path string, size int64, expected string) (*os.File, error) {
 	if !filepath.IsAbs(path) {
 		return nil, missing
 	}

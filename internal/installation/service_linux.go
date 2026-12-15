@@ -140,7 +140,7 @@ func Service(parent context.Context, op string) (string, error) {
 	default:
 		return "", unsupported
 	}
-	if runtime.GOARCH != "amd64" {
+	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
 		return "", unsupported
 	}
 	if err := engine.Unprivileged(); err != nil {

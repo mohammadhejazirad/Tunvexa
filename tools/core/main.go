@@ -30,7 +30,6 @@ import (
 	"github.com/sagernet/sing-box/protocol/mixed"
 	"github.com/sagernet/sing-box/protocol/shadowsocks"
 	"github.com/sagernet/sing-box/protocol/socks"
-	"github.com/sagernet/sing-box/protocol/trojan"
 	"github.com/sagernet/sing-box/protocol/tuic"
 	tunin "github.com/sagernet/sing-box/protocol/tun"
 	"github.com/sagernet/sing-box/protocol/vless"
@@ -65,7 +64,7 @@ func registry(ctx context.Context) context.Context {
 	socks.RegisterInbound(in)
 	for _, register := range []func(*outbound.Registry){
 		socks.RegisterOutbound, http.RegisterOutbound, shadowsocks.RegisterOutbound, vmess.RegisterOutbound,
-		vless.RegisterOutbound, trojan.RegisterOutbound, anytls.RegisterOutbound, hysteria2.RegisterOutbound, tuic.RegisterOutbound,
+		vless.RegisterOutbound, registerTrojan, anytls.RegisterOutbound, hysteria2.RegisterOutbound, tuic.RegisterOutbound,
 	} {
 		register(out)
 	}

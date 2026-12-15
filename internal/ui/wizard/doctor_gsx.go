@@ -24,7 +24,7 @@ func (p *panel) KeyMap() tui.KeyMap {
 		tui.On(tui.Rune('q'), back), tui.On(tui.KeyEscape, back), tui.On(tui.KeyCtrlC, back),
 		tui.On(tui.KeyTab, next), tui.On(tui.KeyLeft, next), tui.On(tui.KeyRight, next),
 		tui.On(tui.Rune('i'), func(e tui.KeyEvent) {
-			if p.report.OS == "linux" && p.report.Arch == "amd64" {
+			if p.report.OS == "linux" && (p.report.Arch == "amd64" || p.report.Arch == "arm64") {
 				p.page.Set(2)
 			}
 		}),
@@ -109,7 +109,7 @@ func (p *panel) Render(app *tui.App) *tui.Element {
 			tui.WithText("Enter Portable setup Esc Back"),
 		)
 		__tui_0.AddChild(__tui_12)
-		if p.report.OS == "linux" && p.report.Arch == "amd64" {
+		if p.report.OS == "linux" && (p.report.Arch == "amd64" || p.report.Arch == "arm64") {
 			__tui_13 := tui.New(
 				tui.WithText("i Review user installation"),
 			)

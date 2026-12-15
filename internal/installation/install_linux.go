@@ -128,7 +128,7 @@ func storeUnit(dir, unit string) error {
 // files are removed. A failed stage leaves the previous pair in place.
 func User(operation, core, source string, dry bool) (Plan, error) {
 	plan := Plan{Operation: operation, Result: "Preview only. No changes made."}
-	if runtime.GOARCH != "amd64" {
+	if runtime.GOARCH != "amd64" && runtime.GOARCH != "arm64" {
 		return plan, unsupported
 	}
 	if e := engine.Unprivileged(); e != nil {

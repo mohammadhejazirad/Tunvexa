@@ -53,7 +53,7 @@ func TestDataPlane(t *testing.T) {
 func transfer(t *testing.T, variant string) {
 	path := os.Getenv("TUNVEXA_TEST_CORE")
 	if path == "" {
-		t.Skip("Set TUNVEXA_TEST_CORE to the locked Linux amd64 executable")
+		t.Skip("Set TUNVEXA_TEST_CORE to the locked Linux executable for this architecture")
 	}
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
