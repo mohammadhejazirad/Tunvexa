@@ -57,7 +57,7 @@ func (m *model) reviewTunnel() tea.Cmd {
 	m.notice = "Checking tunnel policy and SSH access..."
 	return func() tea.Msg {
 		defer cancel()
-		defer clear(r.Store.Pass)
+		defer finishVaultCommand(r.Store.Pass)
 		p, e := r.TunnelPlan(ctx, id)
 		if ctx.Err() != nil {
 			e = domain.Fail(domain.Policy, "Tunnel review cancelled or timed out.")

@@ -6,6 +6,7 @@ import (
 	"context"
 	"fmt"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"time"
 
@@ -99,6 +100,15 @@ func (m *model) poll() tea.Cmd {
 		return status(st)
 	}
 }
+
+// A vault operation can leave the 64 MiB Argon2id arena resident until
+// the next GC. Release it as the command returns to an idle dashboard.
+// Keep this out of the render, input and status polling paths.
+func finishVaultCommand(pass []byte) {
+	clear(pass)
+	debug.FreeOSMemory()
+}
+
 func (m *model) work(message string, op func(context.Context, app.Runtime) (string, error)) tea.Cmd {
 	ctx, cancel := context.WithCancel(m.ctx)
 	m.cancel = cancel
@@ -106,7 +116,7 @@ func (m *model) work(message string, op func(context.Context, app.Runtime) (stri
 	r := m.runtime
 	r.Store.Pass = append([]byte(nil), r.Store.Pass...)
 	return func() tea.Msg {
-		defer clear(r.Store.Pass)
+		defer finishVaultCommand(r.Store.Pass)
 		defer cancel()
 		var result update
 		if op != nil {
