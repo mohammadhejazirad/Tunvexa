@@ -5,6 +5,7 @@ package network
 import (
 	"context"
 	"tunvexa/internal/domain"
+	"tunvexa/internal/profiles"
 )
 
 func Preview() (Plan, error) {
@@ -14,3 +15,5 @@ func Preview() (Plan, error) {
 func RequestRecovery(context.Context) (string, error) {
 	return "", domain.Fail(domain.Unsupported, "No validated recovery service for this platform.")
 }
+
+func ReviewTunnel(context.Context, profiles.Outbound) (Plan, error) { return Preview() }

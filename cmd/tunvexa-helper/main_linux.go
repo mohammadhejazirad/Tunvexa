@@ -32,8 +32,11 @@ func confined() bool {
 }
 
 func run() int {
-	recoveryOnly := len(os.Args) == 2 && os.Args[1] == "--recovery-only"
-	if (len(os.Args) != 1 && !recoveryOnly) || !confined() ||
+	mode := ""
+	if len(os.Args) == 2 {
+		mode = os.Args[1]
+	}
+	if (len(os.Args) != 1 && mode != "--recovery-only" && mode != "--approved-tunnel") || !confined() ||
 		unix.Setrlimit(unix.RLIMIT_CORE, &unix.Rlimit{}) != nil ||
 		unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0) != nil {
 		fmt.Fprintln(os.Stderr, "Network service requires an isolated account, only CAP_NET_ADMIN and NoNewPrivileges.")
@@ -45,7 +48,7 @@ func run() int {
 	defer stop()
 	dir, err := os.Getwd()
 	if err == nil {
-		err = network.ServeGuard(ctx, dir, os.Stdin, recoveryOnly)
+		err = network.ServeGuard(ctx, dir, os.Stdin, mode)
 	}
 	if err != nil {
 		f := domain.Public(err)

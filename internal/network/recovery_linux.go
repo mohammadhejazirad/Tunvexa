@@ -19,46 +19,57 @@ const recoveryPath = "/run/tunvexa/network.sock"
 // on the client connection. The helper itself runs as a dedicated user.
 func RequestRecovery(ctx context.Context) (string, error) {
 	unavailable := domain.Fail(domain.Dependency, "The installed network recovery service is unavailable.")
+	conn, err := dialService(ctx, unavailable)
+	if err != nil {
+		return "", err
+	}
+	defer conn.Close()
+	return exchangeRecovery(ctx, conn)
+}
+
+func dialService(ctx context.Context, unavailable error) (*net.UnixConn, error) {
 	if os.Getuid() == 0 || os.Getuid() != os.Geteuid() {
-		return "", denied
+		return nil, denied
 	}
 	for _, dir := range []string{"/run", "/run/tunvexa"} {
 		var st unix.Stat_t
 		if unix.Lstat(dir, &st) != nil {
-			return "", unavailable
+			return nil, unavailable
 		}
 		if st.Uid != 0 || st.Mode&unix.S_IFMT != unix.S_IFDIR || st.Mode&0022 != 0 {
-			return "", denied
+			return nil, denied
 		}
 	}
 	var st unix.Stat_t
 	if unix.Lstat(recoveryPath, &st) != nil {
-		return "", unavailable
+		return nil, unavailable
 	}
 	if st.Uid != 0 || st.Mode != unix.S_IFSOCK|0660 || st.Nlink != 1 {
-		return "", denied
+		return nil, denied
 	}
 	dialer := net.Dialer{Timeout: 3 * time.Second}
 	conn, err := dialer.DialContext(ctx, "unixpacket", recoveryPath)
 	if err != nil {
 		if errors.Is(err, os.ErrPermission) {
-			return "", denied
+			return nil, denied
 		}
-		return "", unavailable
+		return nil, unavailable
 	}
-	defer conn.Close()
+
 	raw, err := conn.(*net.UnixConn).SyscallConn()
 	if err != nil {
-		return "", denied
+		conn.Close()
+		return nil, denied
 	}
 	authorized := false
 	if raw.Control(func(fd uintptr) {
 		peer, e := unix.GetsockoptUcred(int(fd), unix.SOL_SOCKET, unix.SO_PEERCRED)
 		authorized = e == nil && peer.Uid == 0 && peer.Pid == 1
 	}) != nil || !authorized {
-		return "", denied
+		conn.Close()
+		return nil, denied
 	}
-	return exchangeRecovery(ctx, conn)
+	return conn.(*net.UnixConn), nil
 }
 
 func exchangeRecovery(ctx context.Context, conn net.Conn) (string, error) {

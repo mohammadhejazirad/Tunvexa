@@ -1,0 +1,130 @@
+package network
+
+import (
+	"net/netip"
+	"os"
+	"strings"
+	"testing"
+	"time"
+
+	"golang.org/x/sys/unix"
+	"tunvexa/internal/profiles"
+)
+
+func TestApprovalScope(t *testing.T) {
+	out := profiles.Outbound{Type: "vless", Server: "192.0.2.2", Port: 443, UUID: "33333333-3333-4333-8333-333333333333", TLS: &profiles.TLS{Enabled: true, SNI: "peer.test"}}
+	cfg := guardConfig{Version: 2, UID: 1000, SSH: "192.0.2.2 34444 192.0.2.1 43210",
+		Policy:     Policy{Endpoint: netip.MustParseAddrPort("192.0.2.2:443"), MTU: 1400, Carrier: "tcp", Confirmation: time.Minute},
+		Activation: &activation{"vless", "peer.test", netip.MustParseAddrPort("198.18.1.10:18443"), netip.MustParseAddrPort("[2001:db8:1::10]:18443")}}
+	o := serviceOffer{Config: cfg, Device: "eth0", Cookie: 1}
+	if !o.matches(out) || len(o.id()) != 64 {
+		t.Fatal("valid profile refused")
+	}
+	for _, alter := range []func(*profiles.Outbound){
+		func(p *profiles.Outbound) { p.Server = "192.0.2.3" }, func(p *profiles.Outbound) { p.Port++ },
+		func(p *profiles.Outbound) { p.TLS = nil }, func(p *profiles.Outbound) { p.TLS = &profiles.TLS{Enabled: true, SNI: "else.test"} },
+		func(p *profiles.Outbound) { p.Flow = "xtls-rprx-vision" }, func(p *profiles.Outbound) { p.Transport = &profiles.Transport{Type: "ws"} },
+		func(p *profiles.Outbound) { p.Type = "vmess"; p.Security = "auto" },
+	} {
+		v := out
+		alter(&v)
+		if o.matches(v) {
+			t.Fatal("unapproved profile accepted")
+		}
+	}
+	for _, alter := range []func(*serviceOffer){
+		func(v *serviceOffer) { v.Cookie++ }, func(v *serviceOffer) { v.Device = "eth1" },
+		func(v *serviceOffer) { v.Snapshot[0]++ }, func(v *serviceOffer) { v.Config.Policy.MTU++ },
+		func(v *serviceOffer) { v.Config.UID++ }, func(v *serviceOffer) { v.Config.Policy.Confirmation-- },
+	} {
+		v := o
+		alter(&v)
+		if v.id() == o.id() {
+			t.Fatal("plan change did not invalidate approval")
+		}
+	}
+	o.Config.Policy.Include = []netip.Prefix{netip.MustParsePrefix("198.18.1.0/24")}
+	if o.matches(out) {
+		t.Fatal("IPv6 probe outside split routes")
+	}
+	o.Config.Policy.Include = append(o.Config.Policy.Include, netip.MustParsePrefix("2001:db8:1::/64"))
+	if !o.matches(out) {
+		t.Fatal("split policy refused")
+	}
+	o.Config.Policy.Carrier = "tcp+udp"
+	if o.matches(out) {
+		t.Fatal("additional carrier bypass accepted")
+	}
+}
+
+func TestManagementProgress(t *testing.T) {
+	m, e := parseSSH("192.0.2.2 34444 192.0.2.1 43210")
+	if e != nil {
+		t.Fatal(e)
+	}
+	row := "0 0 192.0.2.1:43210 192.0.2.2:34444 sk:aa cubic bytes_received:31 bytes_acked:21\n"
+	primary, others, e := streams(m, []byte(row+strings.NewReplacer("34444", "34445", "sk:aa", "sk:bb").Replace(row)))
+	if e != nil || primary.cookie != 0xaa || len(others) != 1 {
+		t.Fatal("TCP observation")
+	}
+	proof := managementProof{primary: primary, existing: map[uint64]bool{0xbb: true}}
+	live := primary
+	live.received++
+	if ok, e := proof.check(live, []streamSample{{0xcc, 1, 2}}, time.Second); ok || e != nil {
+		t.Fatal("one-way accepted")
+	}
+	live.acked++
+	if ok, e := proof.check(live, others, 2*time.Second); ok || e != nil {
+		t.Fatal("existing stream counted as new")
+	}
+	if ok, e := proof.check(live, []streamSample{{0xcc, 1, 2}}, 3*time.Second); !ok || e != nil {
+		t.Fatal("fresh stream rejected")
+	}
+	if _, e = proof.check(live, nil, 62*time.Second); e == nil {
+		t.Fatal("stalled session allowed")
+	}
+	live.cookie++
+	if _, e = proof.check(live, nil, 4*time.Second); e == nil {
+		t.Fatal("reused tuple allowed")
+	}
+	for _, bad := range []string{row + row, row + strings.Replace(row, "192.0.2.2", "192.0.2.3", 1), strings.Replace(row, "sk:aa", "sk:0", 1), strings.Replace(row, "31", "18446744073709551616", 1)} {
+		if _, _, e = streams(m, []byte(bad)); e == nil {
+			t.Fatal("unsafe observation accepted")
+		}
+	}
+}
+
+func TestTunnelDescriptorBoundary(t *testing.T) {
+	for _, count := range []int{0, 1, 2, 8} {
+		server, client := socketPair(t, unix.SOCK_SEQPACKET)
+		var fds []int
+		for range count {
+			fds = append(fds, int(server.Fd()))
+		}
+		var rights []byte
+		if count > 0 {
+			rights = unix.UnixRights(fds...)
+		}
+		raw := append([]byte{'T'}, make([]byte, 16)...)
+		before, _ := os.ReadDir("/proc/self/fd")
+		if err := unix.Sendmsg(int(server.Fd()), raw, rights, nil, 0); err != nil {
+			t.Fatal(err)
+		}
+		var nonce [16]byte
+		f, err := receiveDevice(client, &nonce)
+		if (err == nil) != (count == 1) {
+			t.Fatal("incorrect rights acceptance", count)
+		}
+		if f != nil {
+			flags, e := unix.FcntlInt(f.Fd(), unix.F_GETFD, 0)
+			if e != nil || flags&unix.FD_CLOEXEC == 0 {
+				t.Fatal("inheritable descriptor")
+			}
+			f.Close()
+		}
+		after, _ := os.ReadDir("/proc/self/fd")
+		if len(before) != len(after) {
+			t.Fatal("descriptor leak")
+		}
+	}
+}

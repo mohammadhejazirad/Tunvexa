@@ -19,10 +19,11 @@ import (
 // Network configuration is service-owned. The client may only request the
 // reviewed policy or recovery. Never load a user-supplied path or SSH hint.
 type guardConfig struct {
-	Version int
-	UID     uint32
-	SSH     string
-	Policy  Policy
+	Version    int
+	UID        uint32
+	SSH        string
+	Policy     Policy
+	Activation *activation `json:",omitempty"`
 }
 
 var denied = domain.Fail(domain.Permission, "Network service authorization failed.")
@@ -40,13 +41,13 @@ func readGuardConfig(dir string) (guardConfig, error) {
 		return c, denied
 	}
 	encoded, err := json.Marshal(c)
-	if err != nil || !bytes.Equal(data, encoded) || c.Version != 1 || c.UID == 0 || c.UID == ^uint32(0) {
+	if err != nil || !bytes.Equal(data, encoded) || !(c.Version == 1 && c.Activation == nil || c.Version == 2 && c.Activation != nil) || c.UID == 0 || c.UID == ^uint32(0) {
 		return c, denied
 	}
 	if c.Policy.Confirmation == 0 {
 		c.Policy.Confirmation = time.Minute
 	}
-	if _, err = parseSSH(c.SSH); err != nil || !c.Policy.valid() {
+	if _, err = parseSSH(c.SSH); err != nil || !c.Policy.valid() || c.Version == 2 && !c.permitted() {
 		return c, denied
 	}
 	return c, nil
@@ -54,8 +55,10 @@ func readGuardConfig(dir string) (guardConfig, error) {
 
 type guardChannel struct {
 	*net.UnixConn
-	peer  unix.Ucred
-	nonce [16]byte
+	snapshot [32]byte
+	cookie   uint64
+	peer     unix.Ucred
+	nonce    [16]byte
 }
 
 func guardSocket(file *os.File, uid uint32) (*guardChannel, error) {
@@ -128,7 +131,7 @@ func (c *guardChannel) receive() (byte, error) {
 // ServeGuard handles one inherited connection. The abstract socket is never
 // listened on. Its bind reserves a single owner per network namespace even
 // when independent service instances have different working directories.
-func ServeGuard(ctx context.Context, dir string, socket *os.File, recoveryOnly bool) error {
+func ServeGuard(ctx context.Context, dir string, socket *os.File, mode string) error {
 	cfg, err := readGuardConfig(dir)
 	if err != nil {
 		return err
@@ -144,7 +147,8 @@ func ServeGuard(ctx context.Context, dir string, socket *os.File, recoveryOnly b
 		return denied
 	}
 	op, err := control.receive()
-	if err != nil || (op != 'R' && (op != 'S' || recoveryOnly)) || ctx.Err() != nil {
+	allowed := op == 'R' || op == 'S' && mode == "" && cfg.Version == 1 || op == 'P' && mode == "--approved-tunnel" && cfg.Version == 2
+	if err != nil || !allowed || ctx.Err() != nil {
 		return denied
 	}
 	fd, err := unix.Socket(unix.AF_UNIX, unix.SOCK_DGRAM|unix.SOCK_CLOEXEC, 0)
@@ -171,7 +175,42 @@ func ServeGuard(ctx context.Context, dir string, socket *os.File, recoveryOnly b
 		}
 		return result
 	}
+	if op == 'P' {
+		planned, e := preflight(cfg.Policy, cfg.SSH)
+		if e != nil {
+			return e
+		}
+		proof, e := baseline(planned.Managed)
+		if e != nil {
+			return e
+		}
+		offer := serviceOffer{Config: cfg, Snapshot: planned.approvalSnapshot(), Cookie: proof.primary.cookie, Device: planned.ManagementRoute.Dev, Gateway: planned.ManagementRoute.Gateway != ""}
+		data, e := json.Marshal(offer)
+		if e != nil || len(data) > maxOffer || control.SetDeadline(time.Now().Add(10*time.Second)) != nil {
+			return denied
+		}
+		if n, e := control.Write(data); e != nil || n != len(data) || control.challenge('P', nil) != nil {
+			return denied
+		}
+		op, e = control.receive()
+		if e == nil && op == 'D' {
+			return nil
+		}
+		if e != nil || op != 'S' || ctx.Err() != nil {
+			return denied
+		}
+		control.cookie = offer.Cookie
+		control.snapshot = offer.Snapshot
+	}
 	err = watch(dir, cfg.Policy, cfg.SSH, control)
+	if err == nil && control.cookie != 0 {
+		if !deviceVacant() || control.SetWriteDeadline(time.Now().Add(time.Second)) != nil {
+			return conflict
+		}
+		if n, e := control.Write(append([]byte{'K'}, control.nonce[:]...)); e != nil || n != 17 {
+			return conflict
+		}
+	}
 	if errors.Is(err, unsafeNetwork) {
 		return domain.Fail(domain.Connection, "Network safety checks failed or the lease was revoked.")
 	}

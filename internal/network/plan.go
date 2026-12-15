@@ -10,6 +10,10 @@ import (
 )
 
 type Plan struct {
+	Approval         string   `json:"plan_id,omitempty"`
+	MTU              int      `json:"mtu,omitempty"`
+	Confirmation     int      `json:"confirmation_seconds,omitempty"`
+	Probes           string   `json:"probes,omitempty"`
 	Interface        string   `json:"interface"`
 	Routes           string   `json:"routes"`
 	DNS              string   `json:"dns"`

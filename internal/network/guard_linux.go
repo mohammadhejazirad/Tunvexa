@@ -674,6 +674,12 @@ func watch(dir string, p Policy, ssh string, control *guardChannel) (err error) 
 	if e != nil {
 		return fmt.Errorf("preflight: %w", e)
 	}
+	if control.cookie != 0 {
+		before, e := baseline(l.Managed)
+		if e != nil || before.primary.cookie != control.cookie || l.approvalSnapshot() != control.snapshot {
+			return unsafeNetwork
+		}
+	}
 	if previous != nil {
 		if e = l.archivePrevious(dir, previous); e != nil {
 			return e
@@ -694,6 +700,13 @@ func watch(dir string, p Policy, ssh string, control *guardChannel) (err error) 
 	defer tun.Close()
 	if e = l.apply(func() error { return l.save(dir) }); e != nil {
 		return fmt.Errorf("apply: %w", e)
+	}
+	var proof managementProof
+	if control.cookie != 0 {
+		proof, e = baseline(l.Managed)
+		if e != nil || proof.primary.cookie != control.cookie {
+			return unsafeNetwork
+		}
 	}
 	if e = control.challenge('T', tun); e != nil {
 		return unsafeNetwork
@@ -734,7 +747,30 @@ func watch(dir string, p Policy, ssh string, control *guardChannel) (err error) 
 		if e != nil || now >= deadline {
 			return unsafeNetwork
 		}
+		if control.cookie != 0 {
+			s, others, err := sampleManagement(l.Managed)
+			if err != nil {
+				return unsafeNetwork
+			}
+			now, e = bootTime()
+			if e != nil || now >= deadline {
+				return unsafeNetwork
+			}
+			ok, err := proof.check(s, others, now)
+			if err != nil {
+				return unsafeNetwork
+			}
+			if !ok {
+				if control.challenge('W', nil) != nil {
+					return unsafeNetwork
+				}
+				continue
+			}
+		}
 		deadline = now + time.Minute
+		if control.cookie != 0 {
+			deadline = min(deadline, proof.progress+time.Minute)
+		}
 		if e = control.challenge('V', nil); e != nil {
 			return unsafeNetwork
 		}
