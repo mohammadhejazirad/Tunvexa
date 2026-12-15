@@ -71,8 +71,8 @@ func Run(parent context.Context, a app.Runtime, ascii, mono bool, theme string) 
 		prepared, e := wizard.Run(ctx, m.runtime)
 		if e != nil {
 			m.notice = domain.Public(e).Message
-		} else if prepared {
-			m.notice = "Portable workspace verified."
+		} else if prepared != "" {
+			m.notice = prepared
 		}
 	}
 }

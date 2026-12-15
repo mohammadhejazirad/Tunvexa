@@ -16,6 +16,8 @@ func (o *options) validate() error {
 		command = strings.Join(o.words[:2], " ")
 	}
 	allowed := map[string]string{
+		"install": "user dry-run yes", "repair": "user dry-run yes", "uninstall": "user dry-run yes",
+		"engines import": "engine file user dry-run yes", "engines remove": "engine user dry-run yes",
 		"": "probe theme daemon auth-file", "exec": "", "config backup": "file encrypted yes", "config restore": "file yes", "config validate": "", "version": "", "doctor": "check-network probe", "engines verify": "engine file", "engines list": "",
 		"profiles batch": "group probe", "profiles list": "search group tag sort favorites", "profiles show": "", "profiles import": "stdin file dry-run format group",
 		"profiles add": "stdin file dry-run format group", "profiles clone": "name", "profiles tag": "name", "profiles group": "name",

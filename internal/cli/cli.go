@@ -20,6 +20,7 @@ import (
 	"tunvexa/internal/app"
 	"tunvexa/internal/domain"
 	"tunvexa/internal/engine"
+	"tunvexa/internal/installation"
 	"tunvexa/internal/network"
 	"tunvexa/internal/profiles"
 	"tunvexa/internal/storage"
@@ -31,6 +32,9 @@ const usage = `Tunvexa   Connect. Route. Protect.   Internal development build
 tunvexa [options] [command]
   version | doctor [--check-network --probe HTTPS_URL]
   engines list | engines verify [--engine xray|wireguard --file PATH]
+  install | repair | uninstall --user (--dry-run | --yes)
+  engines import --user --engine xray --file PATH (--dry-run | --yes)
+  engines remove --user --engine xray (--dry-run | --yes)
   profiles import (--stdin | --file PATH) [--dry-run] [--format F] [--group NAME]
   profiles add (--stdin | --file PATH) [--format F] [--group NAME]
   profiles edit ID (--stdin | --file PATH) [--format F] --yes
@@ -117,7 +121,7 @@ func (o *options) parse(args []string) error {
 			return invalid
 		}
 		switch name {
-		case "daemon", "auto-reconnect", "check-network", "favorites", "via-proxy", "allow-private", "encrypted", "json", "non-interactive", "no-color", "ascii", "help", "portable", "direct", "stdin", "dry-run", "yes", "watch":
+		case "user", "daemon", "auto-reconnect", "check-network", "favorites", "via-proxy", "allow-private", "encrypted", "json", "non-interactive", "no-color", "ascii", "help", "portable", "direct", "stdin", "dry-run", "yes", "watch":
 			o.flags[name] = "1"
 		case "engine", "listen", "mixed-port", "auth-file", "theme", "group", "format", "tag", "search", "sort", "interval", "timeout", "name", "data-dir", "passphrase-file", "core", "probe", "profile", "shell", "file", "mode", "socks-port", "http-port":
 			if len(args) == 0 || args[0] == "" || strings.HasPrefix(args[0], "--") {
@@ -291,6 +295,13 @@ func Main(ctx context.Context, args []string) int {
 	if o.has("help") || len(words) == 0 && (!tty || o.has("non-interactive") || o.has("json") || os.Getenv("TERM") == "dumb") {
 		return o.output(usage, nil)
 	}
+	if len(words) == 0 || words[0] == "run" || words[0] == "daemon" || words[0] == "connect" || words[0] == "profiles" && len(words) > 1 && (words[1] == "batch" || words[1] == "test") {
+		release, e := installation.Hold()
+		if e != nil {
+			return o.output(nil, e)
+		}
+		defer release()
+	}
 	if len(words) == 0 {
 		if e := engine.Unprivileged(); e != nil {
 			return o.output(nil, e)
@@ -307,6 +318,18 @@ func Main(ctx context.Context, args []string) int {
 	}
 	cmd := strings.Join(words, " ")
 	switch cmd {
+	case "install", "repair", "uninstall", "engines import", "engines remove":
+		if !o.has("user") || o.has("portable") || o.has("yes") && o.has("dry-run") {
+			return o.output(nil, invalid)
+		}
+		if !o.has("yes") && !o.has("dry-run") {
+			return o.output(nil, domain.Fail(domain.Permission, "Review --dry-run before confirming with --yes."))
+		}
+		op := strings.TrimPrefix(cmd, "engines ")
+		if op != cmd && (o.flags["engine"] != "xray" || (op == "import" && !o.has("file")) || o.has("core")) {
+			return o.output(nil, invalid)
+		}
+		return o.output(installation.User(op, o.Core, o.flags["file"], o.has("dry-run")))
 	case "config backup", "config restore", "config validate":
 		if cmd != "config validate" && !o.has("file") {
 			return o.output(nil, invalid)

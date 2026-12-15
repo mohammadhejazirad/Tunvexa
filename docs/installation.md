@@ -1,0 +1,59 @@
+# Installation and removal
+
+These instructions cover the Linux amd64 internal development build. Keep the checkout and Go module cache under trusted control. Use a private local filesystem with Unix permissions, /proc, Unix sockets and renameat2 support. The client must run as an ordinary account.
+
+## Build and run without installation
+
+Use Go 1.27.5, GNU Make and a POSIX shell. Obtain the locked modules and toolchain through Go's authenticated module mechanism. A previously populated trusted cache also supports offline builds with GOPROXY=off. No runtime download is required for the base proxy.
+
+```sh
+make build
+bin="$HOME/.cache/tunvexa-dev/tunvexa"
+"$bin" engines verify
+"$bin" doctor --json
+"$bin"
+```
+
+Keep tunvexa-core next to tunvexa. For a self-contained data directory pass `--portable --data-dir "$workspace"` on every invocation. Use an owned 0700 directory. Keep an encrypted backup and its passphrase separately. Read the [quick start](../README.md#first-connection) before connecting.
+
+## User installation
+
+Review the paths before confirming. The wizard provides the same operation on Linux amd64 using **d**, **i**, then **y**. Esc cancels the review.
+
+```sh
+"$bin" install --user --dry-run
+"$bin" install --user --yes
+app="$HOME/.local/lib/tunvexa/tunvexa"
+"$app" engines verify
+"$app" daemon run
+```
+
+This stages the running controller, the verified worker and an ownership marker under ~/.local/lib/tunvexa. It also writes ~/.config/systemd/user/tunvexad.service. No system service, PATH, shell startup, driver, DNS, firewall or autostart change is made. The unit assumes a conventional home and default user unit search path. Existing symlinks, unknown payload files, a modified unit and shared write permissions can block setup. The current installer supports no privileged tunnel helper.
+
+The last command runs the service in the foreground. In a separate terminal, use `"$app" service status` and the [managed connection commands](cli.md#linux-user-daemon). To use systemd instead, first stop that foreground service. On an authorized machine with a running user manager, the following commands opt into automatic startup.
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now tunvexad.service
+"$app" service status --json
+```
+
+This service starts idle. Its lifetime after the last SSH logout depends on the system administrator's user-manager policy. Boot, logout persistence and systemd activation require native acceptance testing. The disposable installer test starts the installed executable directly.
+
+## Repair or uninstall
+
+Disconnect sessions and close installed dashboards. If you enabled the service, run `systemctl --user disable --now tunvexad.service`. Stop any manually started daemon. To repair, use the original trusted portable build. Replacement exchanges the staged directory and installed directory atomically. It retains a verified optional Xray. Stop on unexpected files and investigate before retrying.
+
+```sh
+"$bin" repair --user --dry-run
+"$bin" repair --user --yes
+```
+
+To remove the managed binaries, optional Xray, marker and unmodified user unit, run the commands below. Reload your systemd user manager afterwards if it loaded this unit.
+
+```sh
+"$bin" uninstall --user --dry-run
+"$bin" uninstall --user --yes
+```
+
+The installer retains profiles, passphrase files, backups and shared parent directories. The build cache remains separate. Purge, crash recovery across the unit and directory writes, signed upgrades and version rollback remain open. The [package tests](packaging.md) use a separate isolated installation prefix.

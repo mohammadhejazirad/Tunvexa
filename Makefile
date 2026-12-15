@@ -18,7 +18,7 @@ check:
 	go mod tidy -diff
 	cd tools/core && go mod verify && go vet -tags with_quic,with_utls ./...
 	go tool tui check internal/ui/wizard/doctor.gsx
-	test -z "$$(gofmt -l cmd internal tools/core)"
+	test -z "$$(gofmt -l cmd internal packaging tools/core)"
 	go vet ./...
 	TUNVEXA_TEST_CORE= go test -race -cover ./...
 	go test -parallel 4 -run '^$$' -fuzz FuzzParse -fuzztime=6s ./internal/profiles
@@ -27,6 +27,7 @@ check:
 integration: build
 	sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"
 	go test -race -count=1 -cover ./...
+	python3 scripts/installation-test.py "$(OUT)/tunvexa"
 	python3 scripts/pty-test.py "$(OUT)/tunvexa"
 	python3 scripts/cli-test.py "$(OUT)/tunvexa"
 
@@ -109,6 +110,7 @@ xray: build
 	sh tools/xray/build.sh "$(abspath $(OUT))/tunvexa-xray"
 	"$(OUT)/tunvexa" engines verify --engine xray
 	python3 scripts/inventory.py "$(OUT)" xray-linux-amd64
+	python3 scripts/installation-test.py "$(OUT)/tunvexa" --xray
 	TUNVEXA_XRAY_LAB=1 go test -count=1 -race -v -run '^TestXHTTP$$' ./internal/engine
 
 xray-scan: xray

@@ -2,7 +2,7 @@
 
 **Connect. Route. Protect.** · [فارسی](README.fa.md)
 
-Tunvexa is an internal Go development build for an unprivileged foreground or daemon-managed proxy. The controller and a separate worker run without a desktop, container or system service. The current lab target is **Linux amd64**. There is no public release, supported production build or installer. The intended first public version is v1.0.0.
+Tunvexa is an internal Go development build for an unprivileged foreground or daemon-managed proxy. The controller and a separate worker run without a desktop, container or system service. The current lab target is **Linux amd64**. The user installer is internal. Public release and production support remain blocked. The intended first public version is v1.0.0.
 
 [Compatibility](docs/compatibility.md) · [Test evidence](docs/release-evidence.md) · [Security](docs/security-model.md) · [Size measurements](docs/size-report.md)
 
@@ -59,10 +59,10 @@ For a portable workspace add `--portable --data-dir "$workspace"` to every comma
 
 Start `tunvexa daemon run` under a user service manager. Use `tunvexa --daemon` for the dashboard or `tunvexa connect --daemon --profile "$id" --probe "$probe" --auto-reconnect` in another terminal. Check `status` for the verified state. A managed connection survives closing the dashboard. The service starts idle after a restart. [Installation and removal](docs/installation.md) describes the user unit and internal packages.
 
-Local listeners also accept `--mixed-port`, `--listen ::1` and `--auth-file`. Read the [credential requirements](docs/cli.md) before operating on a shared system. The Linux TUN and WireGuard adapters run in isolated network tests. Host tunnel activation remains blocked. [SSH safety and recovery](docs/network-recovery.md) covers the test boundary.
+Local listeners also accept `--mixed-port`, `--listen ::1` and `--auth-file`. Read the [credential requirements](docs/cli.md) before operating on a shared system. Linux TUN, WireGuard, OpenVPN and OpenConnect adapters run in isolated network tests. The [optional Xray build](docs/engine-management.md) handles a restricted VLESS XHTTP profile. Host tunnel activation remains blocked. [SSH safety and recovery](docs/network-recovery.md) covers the test boundary.
 
 ## Verification
 
 Run `make check`, `make integration`, `make stress`, `make audit`, `make scan`, `make measure` and `make cross`. The integration job uses Linux, Python 3, OpenSSL, a C compiler for Go race detection, and the locked upstream test server built from source. It contacts only loopback endpoints during the connection tests. Cross builds do not validate native runtime support.
 
-The supplied assets are design references. The [terminal golden file](internal/ui/testdata/dashboard.txt) is generated from the actual ASCII renderer. The [test plan](docs/test-plan.md) lists outstanding gates, including Tunnel Mode, native VPN integrations, recovery, installation, signing and long-running tests. See [license review](docs/licenses.md) before considering distribution.
+The supplied assets are design references. The [terminal golden file](internal/ui/testdata/dashboard.txt) is generated from the actual ASCII renderer. The [test plan](docs/test-plan.md) lists outstanding gates, including installed tunnels, native platforms, recovery, signing and long-running tests. See [license review](docs/licenses.md) before considering distribution.
