@@ -150,3 +150,33 @@ func TestApprovedTunnelCarriers(t *testing.T) {
 		}
 	}
 }
+
+func TestShadowsocksApproval(t *testing.T) {
+	a := activation{Protocol: "shadowsocks", Method: "aes-256-gcm", IPv4: netip.MustParseAddrPort("198.18.1.10:18443"), IPv6: netip.MustParseAddrPort("[2001:db8:1::10]:18443")}
+	cfg := guardConfig{Version: 2, UID: 1000, SSH: "192.0.2.2 34444 192.0.2.1 43210",
+		Policy: Policy{Endpoint: netip.MustParseAddrPort("192.0.2.2:443"), MTU: 1400, Carrier: "tcp+udp", Confirmation: time.Minute}, Activation: &a}
+	o := serviceOffer{Config: cfg, Device: "eth0", Cookie: 1}
+	out := profiles.Outbound{Type: "shadowsocks", Server: "192.0.2.2", Port: 443, Method: a.Method, Password: "temporary"}
+	if !o.matches(out) {
+		t.Fatal("approved method refused")
+	}
+	for _, alter := range []func(*activation){
+		func(p *activation) { p.Method = "2022-blake3-aes-128-gcm" },
+		func(p *activation) { p.Method = "" },
+		func(p *activation) { p.SNI = "example.com" },
+		func(p *activation) { p.Transport = "ws" },
+		func(p *activation) { p.Protocol = "vless" },
+	} {
+		changed := a
+		alter(&changed)
+		o.Config.Activation = &changed
+		if o.matches(out) {
+			t.Fatal("unexpected method or cross-protocol approval")
+		}
+	}
+	o.Config.Activation = &a
+	o.Config.Policy.Carrier = "udp"
+	if o.matches(out) {
+		t.Fatal("incomplete policy")
+	}
+}

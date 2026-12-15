@@ -17,7 +17,7 @@ from guest_modules import populate_modules
 # Only combinations with an explicit network-service carrier rule.
 EXTRA = ("vless-vision", "vless-ws", "vless-grpc", "vless-httpupgrade",
          "vmess-ws", "vmess-grpc", "vmess-httpupgrade", "trojan", "trojan-ws",
-         "trojan-grpc", "anytls", "hysteria2", "tuic")
+         "trojan-grpc", "anytls", "hysteria2", "tuic", "shadowsocks", "ss2022")
 
 KERNEL = "f913bd9c704ac8a5fc7f06603d8edc5f93714e9ebadade2a846c4cb0beb410a3"
 
@@ -241,7 +241,15 @@ def extra_peers(root, listeners, remote, tls):
                 path = "/lab"
                 inbound["transport"] = dict(type=kind, path=path)
                 query += "&path=%2Flab"
-        if proto == "vmess":
+        if label in ("shadowsocks", "ss2022"):
+            carrier = "tcp+udp"
+            method = "aes-256-gcm" if label == "shadowsocks" else "2022-blake3-aes-128-gcm"
+            secret = secrets.token_hex(20) if label == "shadowsocks" else base64.b64encode(secrets.token_bytes(16)).decode()
+            policy.update(Protocol="shadowsocks", SNI="", Method=method)
+            inbound = dict(type="shadowsocks", listen=remote, listen_port=port, method=method, password=secret)
+            token = base64.urlsafe_b64encode(f"{method}:{secret}".encode()).decode().rstrip("=")
+            uri = f"ss://{token}@{remote}:{port}"
+        elif proto == "vmess":
             fields = dict(v=2, add=remote, port=port, id=user["uuid"], aid=0, net=kind,
                           type="gun" if kind == "grpc" else "none", path=path, tls="tls", sni="peer.test")
             uri = "vmess://" + base64.b64encode(json.dumps(fields).encode()).decode()
@@ -372,7 +380,7 @@ def main(out, kernel):
                         print(ascii(line)[1:-1])
         if ("TVX_SYSTEMD_FAIL" in data or "PASS managed tunnel rollback" not in data
                 or "PASS installed user unit supervised split tunnel" not in data
-                or any(data.splitlines().count("PASS approved TLS tunnel " + label) != 1 for label in EXTRA)
+                or any(data.splitlines().count("PASS approved tunnel " + label) != 1 for label in EXTRA)
                 or data.count("PASS owner-only peer access") != 2
                 or "PASS rejected credential rotation" not in data
                 or data.count("PASS measured tunnel") != 6 or data.count("TVX_SYSTEMD_INSTALLED") != 1

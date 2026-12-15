@@ -133,7 +133,7 @@ extra_tunnels() {
         await_state Disconnected
         safe
         heartbeat "restored-$label"
-        echo "PASS approved TLS tunnel $label"
+        echo "PASS approved tunnel $label"
     done </root/cases
 }
 for proto in vless vmess; do

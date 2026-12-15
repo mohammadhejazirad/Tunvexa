@@ -79,7 +79,7 @@ func (c *serviceClient) negotiate(out profiles.Outbound) error {
 	}
 	canonical, err := json.Marshal(c.offer)
 	if err != nil || !bytes.Equal(b[:n], canonical) || c.offer.Config.UID != uint32(os.Getuid()) || !c.offer.matches(out) {
-		return domain.Fail(domain.Policy, "The profile does not match the approved TLS tunnel policy.")
+		return domain.Fail(domain.Policy, "The profile does not match the approved tunnel policy.")
 	}
 	return nil
 }
@@ -127,7 +127,11 @@ func ReviewTunnel(ctx context.Context, out profiles.Outbound) (Plan, error) {
 	if len(p.Include) > 0 {
 		routes = fmt.Sprintf("Split tunnel with %d approved prefixes and DNS routes. Other traffic may go directly.", len(p.Include))
 	}
-	routes += fmt.Sprintf(" Peer exception for this user only, %s over %s, carrier %s.", out.Type, out.Network(), p.Carrier)
+	if out.Type == "shadowsocks" {
+		routes += fmt.Sprintf(" Peer exception for this user only, Shadowsocks %s without TLS, carrier %s.", out.Method, p.Carrier)
+	} else {
+		routes += fmt.Sprintf(" Peer exception for this user only, %s over %s, carrier %s.", out.Type, out.Network(), p.Carrier)
+	}
 	if out.Flow != "" {
 		routes += " Flow " + out.Flow + "."
 	}
