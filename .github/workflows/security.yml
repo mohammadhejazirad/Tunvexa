@@ -27,7 +27,11 @@ jobs:
       - name: Check Git history for secrets
         run: '"$RUNNER_TEMP/build/gitleaks" git --redact --no-banner .'
       - name: Check published Go vulnerability data
-        run: make scan offline-xray OUT="$RUNNER_TEMP/build"
+        run: |
+          make scan offline-xray OUT="$RUNNER_TEMP/build"
+          cmp docs/sbom-xray.cdx.json "$RUNNER_TEMP/build/optional-xray/sbom.cdx.json"
+      - name: Verify the linked module inventories against the offline OSV Go database
+        run: make osv OUT="$RUNNER_TEMP/build"
 
       - name: Retain the verified optional lab bundle
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

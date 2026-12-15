@@ -30,6 +30,12 @@ The [user installer](installation.md) stages a verified worker alongside the run
 
 The optional Xray import accepts an exact binary from a private file. The pinned upstream archive trial produced vulnerability findings and was excluded. See [provenance](provenance.md). Build scripts inspect locally generated archives. They do not authenticate incoming archives. No updater accepts general untrusted packages. Require independent signatures, bounded extraction, path and link validation, protected staging, authenticated versions, downgrade resistance and recoverable rollback before enabling a public updater. A matching unsigned digest alone cannot authenticate a publisher.
 
+### Offline Go advisory checks
+
+`make osv` builds OSV-Scanner v2.7.1 with the Go module checksum database, cross-builds all six pairs and downloads the public Go advisory archive over HTTPS. Only build tooling needs that access. The [scanner wrapper](../scripts/osv-inventory.py) limits the database archive, reads the records without extracting paths and prints the database SHA-256. It prepares a private list of linked modules and the Go standard library from each CycloneDX inventory. The scanner uses its offline mode. It must detect GO-2023-2102 on a separate test inventory and report the full expected name and version set on every target. Advisory matches block the check. The security workflow compares the optional Xray inventory against its separate rebuild. No profile, credential or application inventory needs to be sent to a scanner service.
+
+Archive identity depends on HTTPS and the data publisher. A passing result says nothing about unpublished advisories, distribution libraries, drivers, AppImage runtimes or native VPN engines. Review those separately and rerun checks before distribution.
+
 ## Isolated network operations
 
 The [Linux watchdog](network-recovery.md) uses fixed tool paths, typed operations and an inherited private socket. It verifies the management tuple, creates a nonpersistent TUN, passes a descriptor and checks dedicated routes and nftables state. The journal includes private network metadata and is scoped to the effective UID, network namespace and boot. It relies on directory protection. Conflicts preserve the journal for review. Only the harness exercises these changes in isolated namespaces. The CLI exposes read-only planning and rejects live tunnel requests.

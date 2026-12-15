@@ -64,7 +64,8 @@ A checked item represents a narrow development result. Every gate remains open u
 
 - [x] Run Go race tests, parser and local control fuzz smoke, vault tampering, lock conflicts, permission and symlink checks, CLI redaction, worker pin rejection and Go vulnerability scans.
 - [x] Fuzz WireGuard and OpenVPN parsers, scan Git history and check Go vulnerabilities in a separately built and verified Xray module and binary.
-- [ ] Extend fuzzing to remaining parsers and IPC lifecycle, cross-account authentication, privileged operations, crash artifacts, archive processing, dependency provenance, OSV coverage, bounded redacted logging and opt-in support bundles. Measure resource limits and a continuous 24-hour soak with changing networks.
+- [x] Check the Go modules and standard library of all six pairs and the optional Xray binary with offline OSV data. Require a known-advisory control and complete version coverage.
+- [ ] Extend fuzzing to remaining parsers and IPC lifecycle, cross-account authentication, privileged operations, crash artifacts, archive processing, dependency provenance, OS and external engine advisories, bounded redacted logging and opt-in support bundles. Measure resource limits and a continuous 24-hour soak with changing networks.
 
 ## G9 — Release
 

@@ -165,3 +165,15 @@ network-soak: build
 	sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"
 	go test -c -o "$(OUT)/network.test" ./internal/network
 	TVX_NETWORK_SECONDS=86400 python3 -u scripts/network-test.py "$(OUT)"
+
+.PHONY: osv
+osv: cross
+	@set -eu; for target in linux-amd64 linux-arm64 windows-amd64 windows-arm64 darwin-amd64 darwin-arm64; do \
+		python3 scripts/inventory.py "$(OUT)/cross/$$target" "$$target"; \
+	done
+	cmp docs/sbom.cdx.json "$(OUT)/cross/linux-amd64/sbom.cdx.json"
+	@umask 077 && mkdir -p "$(abspath $(OUT))/osv"
+	GOWORK=off GOBIN="$(abspath $(OUT))/osv" go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
+	curl --proto '=https' --fail --show-error --silent --max-time 180 --max-filesize 67108864 \
+		-o "$(abspath $(OUT))/osv/Go.zip" https://osv-vulnerabilities.storage.googleapis.com/Go/all.zip
+	python3 scripts/osv-inventory.py "$(abspath $(OUT))/osv/osv-scanner" "$(abspath $(OUT))/osv/Go.zip" "$(abspath $(OUT))/cross/"*/sbom.cdx.json docs/sbom-xray.cdx.json
