@@ -23,3 +23,7 @@ tunvexa restore --file "$vault" --yes
 ```
 
 The default export and backup are redacted. `backup` and `restore` are aliases of `config backup` and `config restore`. Restore still requires an empty workspace.
+
+The clipboard has a separate 1 MiB limit. On Linux Tunvexa uses fixed utilities under /usr/bin for Wayland or X11, with a three-second deadline. Clipboard failures return an error without printing the address or share link. Copying a secret requires `profiles copy-share ID --yes`. The generated URI must round-trip with identical outbound fields. Clipboard managers may retain copied credentials.
+
+The Linux X11 regression check uses `sh scripts/clipboard-test.sh "$out/tunvexa" "$tools"`. Supply an absolute directory containing trusted Xvfb and xclip binaries outside /tmp. The test uses a private home, display, mount and network namespace. It does not read the desktop clipboard. Wayland, macOS and Windows clipboard tests remain open.

@@ -630,7 +630,7 @@ func (o *options) manage(ctx context.Context) (any, error) {
 				return nil, e
 			}
 			if e = clipboardWrite(ctx, addr); e != nil {
-				return "Clipboard unavailable. " + addr, nil
+				return nil, domain.Fail(domain.Dependency, "Clipboard unavailable. Server address was not copied.")
 			}
 			return "Server address copied.", nil
 		case "copy-share":
