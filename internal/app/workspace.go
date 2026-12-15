@@ -62,11 +62,11 @@ func (s Store) ImportText(data []byte, dry bool, group string) (ImportReport, er
 // DeleteProfiles writes a redacted backup, then removes every profile.
 // Subscriptions and their URLs stay in the vault.
 func (s Store) DeleteProfiles(path string) (int, error) {
-	if err := s.Backup(path, false); err != nil {
-		return 0, err
-	}
 	var n int
 	err := s.transaction(true, func(state *snapshot) error {
+		if err := state.redactedBackup(path); err != nil {
+			return err
+		}
 		n = len(state.Records)
 		state.Records = nil
 		return nil

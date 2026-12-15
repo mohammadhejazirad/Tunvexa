@@ -12,15 +12,25 @@ func (s Store) Backup(path string, encrypted bool) error {
 	if encrypted {
 		return storage.Backup(s.Dir, s.Pass, path)
 	}
-	list, e := s.List()
-	if e != nil {
-		return e
+	return s.transaction(false, func(state *snapshot) error { return state.redactedBackup(path) })
+}
+
+// Only public metadata may enter an unencrypted backup. List also carries
+// live UI data, including endpoint addresses, and must never be serialized here.
+func (state *snapshot) redactedBackup(path string) error {
+	report := struct {
+		Version  int                   `json:"schema_version"`
+		Redacted bool                  `json:"redacted"`
+		Profiles []domain.Profile      `json:"profiles"`
+		Sources  []domain.Subscription `json:"subscriptions"`
+	}{1, true, []domain.Profile{}, []domain.Subscription{}}
+	for _, r := range state.Records {
+		report.Profiles = append(report.Profiles, r.Meta)
 	}
-	data, e := json.MarshalIndent(struct {
-		Version  int  `json:"schema_version"`
-		Redacted bool `json:"redacted"`
-		List
-	}{1, true, list}, "", "  ")
+	for _, src := range state.Sources {
+		report.Sources = append(report.Sources, src.Meta)
+	}
+	data, e := json.MarshalIndent(report, "", "  ")
 	if e != nil {
 		return e
 	}

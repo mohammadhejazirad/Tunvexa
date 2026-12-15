@@ -62,7 +62,7 @@ func TestWorkspaceRoundTrip(t *testing.T) {
 		t.Fatal(err, n)
 	}
 	b, err := os.ReadFile(backup)
-	if err != nil || strings.Contains(string(b), secret) {
+	if err != nil || strings.Contains(string(b), secret) || strings.Contains(string(b), "example.com") || strings.Contains(string(b), "203.0.113") || strings.Contains(string(b), `"session"`) || !strings.Contains(string(b), "Alpha") {
 		t.Fatal("secret in redacted backup", err)
 	}
 	list, err = s.List()
