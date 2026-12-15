@@ -1,6 +1,7 @@
 """Install locally produced packages in a temporary pacman root or Alpine KVM guest."""
 import gzip
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -115,12 +116,40 @@ OPENRC = {
 }
 
 
+def guest_kernel(work, root, source):
+    if digest(source) == "f913bd9c704ac8a5fc7f06603d8edc5f93714e9ebadade2a846c4cb0beb410a3":
+        return source, "7.0.0-48-generic"
+    # Only read the independently verified linux-virt APK. Never install
+    # a kernel on the builder or extract archive-selected filesystem paths.
+    raw = source.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != "e773b4a1143447d6df88c716e9e4cc54c96edba3c7eb622849bdb5d88dcc8310":
+        raise ValueError("Unexpected lab kernel")
+    version = "7.3.9-0-virt"
+    image = work / "vmlinuz-virt"
+    drivers = root / "lab-modules"
+    drivers.mkdir()
+    modules = ("drivers/block/virtio_blk", "lib/crc/crc16", "fs/mbcache", "fs/jbd2/jbd2", "fs/ext4/ext4")
+    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:gz", ignore_zeros=True) as package:
+        def member(name):
+            entry = package.getmember(name)
+            if not entry.isreg() or entry.size > 32 << 20:
+                raise ValueError("Invalid Alpine kernel member")
+            return package.extractfile(entry).read()
+
+        image.write_bytes(member("boot/vmlinuz-virt"))
+        for i, name in enumerate(modules):
+            payload = member(f"lib/modules/{version}/kernel/{name}.ko.gz")
+            (drivers / f"{i}.ko").write_bytes(gzip.decompress(payload))
+    if digest(image) != "e0d2b6564c86a6979191387635e362b980ae948046dc0e4c85112064245adea2":
+        raise ValueError("Kernel image digest mismatch")
+    return image, version
+
+
 def alpine(work, out, package, inputs, kernel):
     base = inputs / "base.tgz"
     public = inputs / "ncopa.asc"
     if (digest(base) != "2ca566adec81d9e0002c2a50366c3a139236bfc9b5763165fd02809613bab568"
-            or digest(public) != "75a9a7e0cc35bfa946ce40c26133b3ed29a204fbd98a3b33331b659d927b3027"
-            or digest(kernel) != "f913bd9c704ac8a5fc7f06603d8edc5f93714e9ebadade2a846c4cb0beb410a3"):
+            or digest(public) != "75a9a7e0cc35bfa946ce40c26133b3ed29a204fbd98a3b33331b659d927b3027"):
         raise ValueError("Unexpected Alpine lab input")
     keyring = work / "keyring.gpg"
     sp.run(["gpg", "--homedir", work, "--dearmor", "-o", keyring, public], check=True)
@@ -129,6 +158,7 @@ def alpine(work, out, package, inputs, kernel):
     root.mkdir()
     sp.run(["tar", "--extract", "--gzip", "--no-same-owner", "--same-permissions",
             "--file", base, "--directory", root], check=True)
+    kernel, expected_kernel = guest_kernel(work, root, kernel)
     if os.environ.get("TVX_OPENRC_LAB"):
         packages = root / "rc-packages"
         packages.mkdir()
@@ -167,6 +197,10 @@ export PATH=/bin:/sbin:/usr/bin:/usr/sbin
 mount -t proc proc /proc
 mount -t sysfs sys /sys
 mount -t devtmpfs dev /dev
+echo "TVX_APK_KERNEL $(uname -r) $(uname -m)"
+if [ -d /lab-modules ]; then
+    for driver in /lab-modules/*.ko; do insmod "$driver"; done
+fi
 chmod 755 /
 mkdir -p /media/apk
 mount -t ext4 /dev/vda /media/apk
@@ -180,6 +214,11 @@ echo 'PASS untrusted APK rejected'
 if apk --no-network verify /tampered.apk; then exit 1; fi
 echo 'PASS altered APK rejected'
 ip link set lo up
+vault=/home/lab/.local/share/tunvexa/profiles.vault
+check_vault() {
+    cmp "$vault" /saved-vault
+    su lab -c 'tunvexa --passphrase-file /home/lab/unlock profiles list --json' | grep -q Retention
+}
 for x in one two; do
     apk --no-network --no-progress verify /$x.apk
     apk --no-network --no-progress add /$x.apk
@@ -188,10 +227,18 @@ for x in one two; do
       two) apk info -v | grep -Fx tunvexa-internal-0.0.0-r2 ;;
     esac
     su lab -c 'tunvexa engines verify'
+    if [ "$x" = one ]; then
+        su lab -c 'umask 077; head -c 32 /dev/urandom | base64 > /home/lab/unlock'
+        echo 'socks5://127.0.0.1:10999#Retention' | su lab -c 'tunvexa --passphrase-file /home/lab/unlock profiles import --stdin' >/dev/null
+        test "$(stat -c %a "$vault")" = 600
+        cp "$vault" /saved-vault
+    fi
+    check_vault
     test -f /usr/lib/systemd/user/tunvexad.service
     test -x /etc/user/init.d/tunvexad
 done
 apk --no-network --no-progress fix --reinstall tunvexa-internal
+check_vault
 su lab -c 'tunvexa engines verify'
 su lab -c 'TUNVEXA_TEST_SERVER=/lab-server TUNVEXA_TEST_CORE=/usr/lib/tunvexa/tunvexa-core /engine.test -test.run="^(TestDataPlane|TestTLSLab)$" -test.v -test.timeout=90s' >/results 2>&1
 if grep -E 'SKIP|FAIL' /results; then exit 1; fi
@@ -218,6 +265,8 @@ test ! -L /usr/bin/tunvexa
 test ! -e /usr/lib/tunvexa
 test ! -f /usr/lib/systemd/user/tunvexad.service
 test ! -d /usr/share/doc/tunvexa-internal
+cmp "$vault" /saved-vault
+echo 'PASS encrypted profile retained across APK upgrade, reinstall and removal'
 echo TVX_APK_PASS
 trap - EXIT
 poweroff -f
@@ -239,7 +288,9 @@ poweroff -f
                   cwd=work, stdin=sp.DEVNULL, capture_output=True, timeout=110)
     output = (proc.stdout + proc.stderr).decode(errors="replace").replace("\r", "")
     print(output[-4000:])
-    if proc.returncode or "TVX_APK_PASS" not in output or "TVX_APK_FAIL" in output:
+    if (proc.returncode or "TVX_APK_PASS" not in output or "TVX_APK_FAIL" in output
+            or f"TVX_APK_KERNEL {expected_kernel} x86_64" not in output.splitlines()
+            or "PASS encrypted profile retained" not in output):
         sys.exit("Alpine guest failed")
     if os.environ.get("TVX_OPENRC_LAB") and "PASS OpenRC manual restart, stop and disable" not in output:
         sys.exit("OpenRC service checks missing")
