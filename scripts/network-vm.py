@@ -91,11 +91,14 @@ chmod 700 /home/lab /run/tvx
 for f in /mods/*.ko; do insmod "$f"; done
 ip link set lo up
 ulimit -n 16384
+user() { /usr/bin/setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs "$@"; }
 if [ -f /home/lab/prior ]; then
-    if python3 /lab/guest-service.py; then echo TVX_REBOOT_PASS; fi
+    if python3 /lab/guest-service.py &&
+       TVX_BOOT_CASE=recover user python3 /lab/network-test.py /lab; then
+        echo TVX_REBOOT_PASS
+    fi
     poweroff -f
 fi
-user() { /usr/bin/setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-privs "$@"; }
 (
   while [ ! -f /run/tvx/suspend ]; do sleep .1; done
   echo deep > /sys/power/mem_sleep
@@ -104,11 +107,15 @@ user() { /usr/bin/setpriv --reuid=1000 --regid=1000 --clear-groups --no-new-priv
 ) &
 cd /lab
 if user python3 terminal_metrics.py /lab/tunvexa &&
-   TVX_VM_SLEEP=1 user python3 network-test.py /lab &&
+   TVX_LINK_LOSS=1 TVX_VM_SLEEP=1 user python3 network-test.py /lab &&
    TVX_SAMPLE_SECONDS=30 user python3 cli-test.py /lab/tunvexa &&
    python3 guest-service.py; then
     echo TVX_NETWORK_VM_PASS
-    reboot -f
+    (
+      while [ ! -f /run/tvx/reboot ]; do sleep .05; done
+      reboot -f
+    ) &
+    TVX_BOOT_CASE=interrupt user python3 network-test.py /lab || echo TVX_INTERRUPT_FAILED
 else
     echo TVX_NETWORK_VM_FAIL
 fi
@@ -165,8 +172,9 @@ def run_guest(work, kernel, image):
                 proc.wait()
             serial.seek(0)
             output = serial.read().decode(errors="replace").replace("\r", "")
-            print(output[-4000:])
+            print(output[-12000:])
         if (not slept or not resumed or not resets or "TVX_NETWORK_VM_PASS" not in output
+                or "TVX_ACTIVE_TUN_CONFIRMED" not in output or "TVX_INTERRUPT_FAILED" in output
                 or "TVX_REBOOT_PASS" not in output or proc.returncode):
             sys.exit("Network VM did not pass")
         print("PASS independent QMP SUSPEND, WAKEUP and RESET events")

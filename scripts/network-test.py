@@ -352,9 +352,14 @@ def run(out, root, children):
         return proc
 
     session = ssh()
-    remote = check("ss", "-Htn", "state", "established").decode().split()[-1]
-    assert remote.startswith(PEER + ":")
-    os.environ["SSH_CONNECTION"] = f"{PEER} {remote.split(':')[1]} {CLIENT} 43210"
+
+    def record_management():
+        conns = check("ss", "-Htn", "state", "established").decode().splitlines()
+        remote = next(line.split()[-1] for line in conns if line.split()[-2] == CLIENT + ":43210")
+        assert remote.startswith(PEER + ":")
+        os.environ["SSH_CONNECTION"] = f"{PEER} {remote.split(':')[1]} {CLIENT} 43210"
+
+    record_management()
     report = json.loads(check(out / "tunvexa", "routing", "show", "--json"))["data"]
     assert report["management_port"] == 43210 and report["management_interface"] == "tvxlab"
     assert CLIENT not in str(report) and PEER not in str(report)
@@ -408,8 +413,9 @@ def run(out, root, children):
     workspace = root / "sub-vault"
     password_file = root / "sub-passphrase"
     password_file.write_text(secrets.token_hex(24))
-    client = ["setpriv", "--ambient-caps=-all", "--inh-caps=-all", "--no-new-privs",
-              out / "tunvexa", "--data-dir", workspace, "--passphrase-file", password_file, "--json"]
+    controller = ["setpriv", "--ambient-caps=-all", "--inh-caps=-all", "--no-new-privs",
+                  out / "tunvexa", "--data-dir", workspace]
+    client = [*controller, "--passphrase-file", password_file, "--json"]
     env = dict(os.environ, SSL_CERT_FILE=str(root / "cert"), GODEBUG="netdns=go")
     token = secrets.token_hex(24)
 
@@ -447,13 +453,71 @@ def run(out, root, children):
     ip("route", "del", "prohibit", PROVIDER + "/32")
     print("PASS HTTPS subscription via live VLESS, authoritative DNS change, rejected corruption and proxy loss", flush=True)
 
+    # Keep an actual VLESS service running across management disconnect and
+    # loss of the peer interface. Only the detached server veth goes down.
+    if os.environ.get("TVX_LINK_LOSS") == "1":
+        daemon = start(*controller, "daemon", "run", stdin=sp.DEVNULL, env=env,
+                       stdout=sp.DEVNULL, stderr=sp.DEVNULL, start_new_session=True)
+        until(lambda: cli("service", "status")["running"])
+        probe = f"https://{A}:18443/"
+        cli("connect", "--daemon", "--auto-reconnect", "--profile", identifier, "--probe", probe)
+        until(lambda: cli("status")["state"] == "Connected")
+        first = cli("status")["connected_at"]
+        stop(session)
+        session = ssh()
+        record_management()
+        assert cli("status")["connected_at"] == first
+        cli("doctor", "--check-network", "--probe", probe)
+        started = time.monotonic()
+        check(*ns, "ip", "link", "set", "server", "down")
+        try:
+            until(lambda: b"NO-CARRIER" in ip("link", "show", "tvxlab"))
+            cli("doctor", "--check-network", "--probe", probe, success=False)
+            while cli("status")["state"] != "Reconnecting":
+                if time.monotonic() - started > 44:
+                    raise RuntimeError("Managed session did not detect carrier loss")
+                time.sleep(.15)
+            marker = root / "forbidden-child"
+            refusal = sp.run([*controller, "exec", "--", sys.executable, "-c",
+                              "import pathlib, sys; pathlib.Path(sys.argv[1]).touch()", marker],
+                             env=env, capture_output=True, timeout=5)
+            assert refusal.returncode == 5 and not marker.exists()
+        finally:
+            check(*ns, "ip", "link", "set", "server", "up")
+            check(*ns, "ip", "-6", "addr", "replace", "2001:db8:2::2/64", "dev", "server", "nodad")
+        restored = time.monotonic()
+        until(lambda: cli("status")["state"] == "Connected")
+        state = cli("status")
+        assert state["connected_at"] != first and state["profile_id"] == identifier and state["daemon"]
+        timings = cli("doctor", "--check-network", "--probe", probe)["network_check"]
+        for path in ("socks5", "http_connect"):
+            assert timings[path]["tls_us"] > 0
+        heartbeat(session)
+        stop(ssh())
+        print(f"PASS managed VLESS, SSH reconnection, carrier loss for {restored-started:.2f}s, "
+              f"child refusal and automatic dual HTTPS recovery in {time.monotonic()-restored:.2f}s",
+              flush=True)
+        cli("disconnect")
+        until(lambda: cli("status")["state"] == "Disconnected")
+        stop(daemon)
+
     def snapshot():
         return (ip("-j", "-4", "rule"), ip("-j", "-6", "rule"), ip("-j", "-4", "route", "show", "table", "main"),
                 ip("-j", "-6", "route", "show", "table", "main"),
                 nft("-j", "list", "ruleset"), Path("/etc/resolv.conf").read_bytes())
 
+    boot_case = os.environ.get("TVX_BOOT_CASE")
+    durable = Path("/home/lab/disrupted")
+    if boot_case:
+        assert boot_case in ("interrupt", "recover")
+        assert "tvxlab=network" in Path("/proc/cmdline").read_text().split()
+        assert os.path.ismount("/home") and os.geteuid() == 1000
+        if boot_case == "interrupt":
+            durable.mkdir(mode=0o700)
+
     def guard(mode, channel):
-        env = dict(os.environ, TVX_TRIAL=mode, TVX_FD=str(channel.fileno()))
+        folder = durable if boot_case == "interrupt" or boot_case and mode == "reject-journal" else root
+        env = dict(os.environ, TVX_TRIAL=mode, TVX_FD=str(channel.fileno()), TVX_LAB_DIR=str(folder))
         return start(out / "network.test", "-test.run=^TestNamespaceGuard$", env=env,
                      pass_fds=(channel.fileno(),))
 
@@ -465,7 +529,25 @@ def run(out, root, children):
     if os.environ.get("TVX_WG"):
         wireguard(out, ns, root)
     before = snapshot()
-    for trial in [*outbounds, "timeout", "eof", "gateway", "dns", "link-down", "address", "foreign-rule", "ssh-loss", "recover-kill", "conflict"]:
+    if boot_case == "recover":
+        journal = durable / "network.json"
+        previous = journal.read_bytes()
+        prior = json.loads(previous)
+        assert hashlib.sha256(previous).hexdigest() == (durable / "digest").read_text()
+        assert prior["Boot"] != Path("/proc/sys/kernel/random/boot_id").read_text()
+        assert prior["Rules"] and prior["FirewallDigest"]
+        assert prior["Generation"].encode() not in before[4]
+        assert all(b"50721" not in data for data in before[:2])
+        assert b"tvx0" not in ip("-j", "link", "show")
+        with socket.socket(socket.AF_UNIX) as ctl:
+            assert guard("reject-journal", ctl).wait(timeout=8) == 0
+        assert journal.read_bytes() == previous and snapshot() == before
+        heartbeat(session)
+        stop(ssh())
+        print("PASS stale boot journal rejected and retained, no old policy, independent SSH", flush=True)
+    trials = [*outbounds, "timeout", "eof", "gateway", "dns", "link-down", "address", "foreign-rule",
+              "ssh-loss", "recover-kill", "conflict"]
+    for trial in (["full"] if boot_case else trials):
         ctl, control = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
         with ctl, control:
             ctl.settimeout(10)
@@ -508,6 +590,18 @@ def run(out, root, children):
                     heartbeat(session)
                     ctl.send(b"C")
                     assert ctl.recv(1) == b"V"
+                    if boot_case == "interrupt":
+                        raw = (durable / "network.json").read_bytes()
+                        assert json.loads(raw)["Boot"] == Path("/proc/sys/kernel/random/boot_id").read_text()
+                        (durable / "digest").write_text(hashlib.sha256(raw).hexdigest())
+                        os.sync()
+                        assert core.poll() is None and lease.poll() is None
+                        print("TVX_ACTIVE_TUN_CONFIRMED", flush=True)
+                        # PID 1 resets this guest while the watchdog, TUN worker
+                        # and SSH connection are still alive. No disconnect.
+                        Path("/run/tvx/reboot").touch(exist_ok=False)
+                        time.sleep(8)
+                        raise RuntimeError("The guest did not reboot with the tunnel active")
                     if trial == "full" and attempt == 0 and os.environ.get("TVX_VM_SLEEP") == "1":
                         # Only PID 1 of the detached guest can initiate sleep.
                         # This process has no access to the power controls.
@@ -580,9 +674,7 @@ def run(out, root, children):
                 assert lease.wait(timeout=10) == 0
             if trial == "ssh-loss":
                 session = ssh()
-                conns = check("ss", "-Htn", "state", "established").decode().splitlines()
-                remote = next(line.split()[-1] for line in conns if line.split()[-2] == CLIENT + ":43210")
-                os.environ["SSH_CONNECTION"] = f"{PEER} {remote.split(':')[1]} {CLIENT} 43210"
+                record_management()
             if trial == "dns":
                 assert (root / "resolv").read_text() == "nameserver 198.18.0.54\n"
                 (root / "resolv").write_text("nameserver " + DNS + "\n")
