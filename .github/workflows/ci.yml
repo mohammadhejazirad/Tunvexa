@@ -21,3 +21,16 @@ jobs:
   package:
     needs: [test, integration, security, build]
     uses: ./.github/workflows/package.yml
+  required:
+    name: Tunvexa required verification
+    if: always()
+    needs: [test, integration, security, build, package]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    permissions: {}
+    steps:
+      - name: Require every verification workflow to succeed
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          jq -e 'length == 5 and all(.[]; .result == "success")' <<<"$RESULTS"

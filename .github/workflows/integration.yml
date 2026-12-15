@@ -21,6 +21,8 @@ jobs:
             go.work.sum
             tools/core/go.sum
       - run: make integration matrix stress OUT="$RUNNER_TEMP/build"
+      - name: Verify Trojan HTTPUpgrade with unmodified sing-box
+        run: make trojan-stock TROJAN_RUNS=100 OUT="$RUNNER_TEMP/build"
       - name: Measure unlocked dashboards with 100 and 10000 encrypted profiles
         run: python3 scripts/profile-metrics.py "$RUNNER_TEMP/build/tunvexa"
       - name: Verify complete protocol coverage

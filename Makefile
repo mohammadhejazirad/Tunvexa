@@ -197,8 +197,8 @@ osv: cross helper-inventory
 	cmp docs/sbom.cdx.json "$(OUT)/cross/linux-amd64/sbom.cdx.json"
 	cmp docs/sbom-helper.cdx.json "$(OUT)/helper-inventory/sbom.cdx.json"
 	@umask 077 && mkdir -p "$(abspath $(OUT))/osv"
-	GOWORK=off GOBIN="$(abspath $(OUT))/osv" go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
-	curl --proto '=https' --fail --show-error --silent --max-time 180 --max-filesize 67108864 \
+	GODEBUG=http2client=0 GOWORK=off GOBIN="$(abspath $(OUT))/osv" go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
+	curl --retry 3 --retry-max-time 240 --proto '=https' --fail --show-error --silent --max-time 180 --max-filesize 67108864 \
 		-o "$(abspath $(OUT))/osv/Go.zip" https://osv-vulnerabilities.storage.googleapis.com/Go/all.zip
 	python3 scripts/osv-inventory.py "$(abspath $(OUT))/osv/osv-scanner" "$(abspath $(OUT))/osv/Go.zip" "$(abspath $(OUT))/cross/"*/sbom.cdx.json docs/sbom-xray.cdx.json docs/sbom-helper.cdx.json
 

@@ -22,6 +22,7 @@ jobs:
             tools/core/go.sum
       - name: Verify inventory and repeatable builds
         run: |
+          python3 scripts/engine-pins.py
           make measure OUT="$RUNNER_TEMP/build"
           cmp docs/sbom.cdx.json "$RUNNER_TEMP/build/sbom.cdx.json"
           cmp THIRD_PARTY_NOTICES.md "$RUNNER_TEMP/build/THIRD_PARTY_NOTICES.md"
