@@ -146,7 +146,7 @@ def run_guest(work, kernel, image):
                         break
                     time.sleep(.05)
                 control.connect(qmp)
-                control.settimeout(120)
+                control.settimeout(180)
                 with control.makefile("rb") as events:
                     if "QMP" not in json.loads(events.readline()):
                         raise RuntimeError("Invalid QMP greeting")

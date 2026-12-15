@@ -114,6 +114,13 @@ func TestNamespaceGuard(t *testing.T) {
 	case "ss2022":
 		p.Endpoint, p.Carrier = netip.MustParseAddrPort("192.0.2.2:14451"), "tcp+udp"
 	}
+	for i, protocol := range []string{"vless", "vmess", "trojan"} {
+		for j, kind := range []string{"ws", "grpc", "httpupgrade"} {
+			if mode == protocol+"-"+kind {
+				p.Endpoint = netip.AddrPortFrom(p.Endpoint.Addr(), uint16(14452+3*i+j))
+			}
+		}
+	}
 	if mode == "timeout" {
 		p.Confirmation = 2 * time.Second
 	}

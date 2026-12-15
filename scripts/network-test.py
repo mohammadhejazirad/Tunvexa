@@ -402,6 +402,23 @@ def run(out, root, children):
             outbound["tls"] = dict(enabled=True, server_name="feed.test")
         config["inbounds"].append(inbound)
         outbounds[name] = outbound
+    # Exercise all three stream transports with verified TLS, including
+    # UDP and DNS traffic carried inside each stream.
+    for i, protocol in enumerate(("vless", "vmess", "trojan")):
+        for j, kind in enumerate(("ws", "grpc", "httpupgrade")):
+            port = 14452 + 3*i + j
+            user = dict(password=secrets.token_urlsafe(24)) if protocol == "trojan" else dict(uuid=identity)
+            options = dict(service_name="lab") if kind == "grpc" else dict(path="/lab")
+            transport = dict(type=kind, **options)
+            inbound = dict(type=protocol, listen=PEER, listen_port=port, transport=transport,
+                           users=[user], tls=dict(enabled=True, certificate=(root / "cert").read_text(),
+                                                  key=(root / "key").read_text()))
+            outbound = dict(type=protocol, server=PEER, server_port=port, transport=transport,
+                            tls=dict(enabled=True, server_name="feed.test"), **user)
+            if protocol == "vmess":
+                outbound["security"] = "auto"
+            config["inbounds"].append(inbound)
+            outbounds[protocol + "-" + kind] = outbound
     peer = start(*ns, out / "lab-server", "run", "-c", "stdin", stdin=sp.PIPE,
                  stdout=sp.DEVNULL, stderr=sp.DEVNULL)
     peer.stdin.write(json.dumps(config).encode())

@@ -32,7 +32,7 @@ A checked item represents a narrow development result. Every gate remains open u
 
 ## G4 — Tunnel
 
-- [x] Use isolated Linux namespaces for nine full or split cases, dual-stack traffic and IPv4 DNS routing policy, MTU, main table preservation, leak probes, custom-port SSH continuity and fresh logins. Restart workers and recheck payloads.
+- [x] Use isolated Linux namespaces for 18 full or split cases, dual-stack traffic and IPv4 DNS routing policy, MTU, main table preservation, leak probes, custom-port SSH continuity and fresh logins. Restart workers and recheck payloads.
 - [x] Test watchdog timeout, EOF, management loss, gateway, address, policy, link and resolver drift, corrupt journal, watchdog death, repeated recovery and foreign nftables mutation. Repeat the network suite inside KVM and verify a live full tunnel after a brief deep sleep.
 - [x] Reboot an isolated VM during a confirmed TUN lease. Reject stale rollback and conflicting state. Verify unchanged archive bytes, fresh SSH and a new full data path in the original workspace.
 - [ ] Test least-privilege service installation, driver identity, default owner exclusivity, full and split policies, IPv4/IPv6, MTU, endpoint exclusion, management route discovery, DNS, firewall and leak read-back.
