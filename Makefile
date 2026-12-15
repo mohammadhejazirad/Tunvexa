@@ -177,6 +177,7 @@ alpine-test: package
 
 .PHONY: systemd-vm
 systemd-vm: build helper
+	TVX_STOCK_PEER=1 sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)-systemd"
 	test -n "$(LAB_KERNEL)"
 	CGO_ENABLED=0 go test -c -o "$(OUT)/network.test" ./internal/network
 	python3 scripts/systemd-vm.py "$(OUT)" "$(LAB_KERNEL)"

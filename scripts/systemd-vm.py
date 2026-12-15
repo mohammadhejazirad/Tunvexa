@@ -1,5 +1,8 @@
 """Boot an isolated systemd guest twice to exercise the installed user unit."""
+import base64
 import hashlib
+import json
+import uuid
 import os
 from pathlib import Path
 import re
@@ -231,7 +234,8 @@ def populate(root, out):
                  "paths.target", "shutdown.target", "app.slice", "session.slice"):
         put(Path("/usr/lib/systemd/user") / unit)
     shutil.copyfile(Path("scripts/recovery-guest.sh"), root / "lab/recovery-guest.sh")
-    for name in ("tunvexa", "tunvexa-core", "network.test"):
+    shutil.copyfile(Path("scripts/tunnel-guest.sh"), root / "lab/tunnel-guest.sh")
+    for name in ("tunvexa", "tunvexa-core", "network.test", "lab-server-systemd"):
         shutil.copyfile(out / name, root / "lab" / name)
     (root / "usr/libexec").mkdir(exist_ok=True)
     shutil.copyfile(out / "tunvexa-helper", root / "usr/libexec/tunvexa-helper")
@@ -257,6 +261,31 @@ def populate(root, out):
                        or item.name == "init" or item.name.endswith(".so") or ".so." in item.name else 0o644)
 
 
+    # Ephemeral TLS and profile material exists only in this guest image.
+    cert = root / "etc/ssl/certs/ca-certificates.crt"
+    cert.parent.mkdir(parents=True, exist_ok=True, mode=0o755)
+    for directory in (cert.parent, cert.parent.parent):
+        directory.chmod(0o755)
+    sp.run(["openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048",
+            "-subj", "/CN=peer.test", "-addext",
+            "subjectAltName=IP:198.18.1.10,IP:2001:db8:1::10,DNS:peer.test",
+            "-days", "1", "-keyout", root / "root/peer-key", "-out", cert],
+           check=True, stderr=sp.DEVNULL)
+    cert.chmod(0o644)
+    ident = str(uuid.uuid4())
+    remote = "192.0.2.2"
+    tls = dict(enabled=True, certificate_path="/etc/ssl/certs/ca-certificates.crt",
+               key_path="/run/peer-key")
+    listeners = [dict(type=name, listen=remote, listen_port=port, users=[dict(uuid=ident)], tls=tls)
+                 for name, port in (("vless", 14443), ("vmess", 14444))]
+    (root / "root/peer.json").write_text(json.dumps(dict(inbounds=listeners, outbounds=[dict(type="direct")])))
+    (root / "root/vless").write_text(f"vless://{ident}@{remote}:14443?security=tls&sni=peer.test")
+    vmess = dict(v="2", ps="split", add=remote, port="14444", id=ident, aid="0", net="tcp",
+                 type="none", tls="tls", sni="peer.test", scy="auto")
+    (root / "root/vmess").write_bytes(b"vmess://" + base64.b64encode(json.dumps(vmess).encode()))
+    (root / "root/unlock").write_text(secrets.token_hex(32))
+
+
 def main(out, kernel):
     if (not __debug__ or not os.geteuid()
             or hashlib.sha256(kernel.read_bytes()).hexdigest() != KERNEL):
@@ -275,13 +304,13 @@ def main(out, kernel):
             file.truncate(128 << 20)
         sp.run(["/usr/sbin/mke2fs", "-t", "ext4", "-q", work / "home.ext4"], check=True)
         args = ["qemu-system-x86_64", "-nodefaults", "-enable-kvm", "-cpu", "host", "-smp", "2",
-                "-m", "1024", "-nic", "none", "-drive", "if=virtio,format=raw,file=home.ext4",
+                "-m", "1536", "-nic", "none", "-drive", "if=virtio,format=raw,file=home.ext4",
                 "-display", "none", "-serial", "stdio", "-kernel", kernel, "-initrd", image,
                 "-append", "console=ttyS0 quiet tvxlab=systemd"]
         with (work / "serial").open("w+b") as serial:
             try:
                 sp.run(args, cwd=work, stdin=sp.DEVNULL, stdout=serial, stderr=sp.STDOUT,
-                       timeout=40, check=True)
+                       timeout=105, check=True)
             finally:
                 serial.seek(0)
                 data = serial.read().decode(errors="replace").replace("\r", "")
@@ -290,7 +319,7 @@ def main(out, kernel):
                 for line in data.splitlines():
                     if line.startswith(('{"schema_version"', "systemd ", "TVX_SYSTEMD_", "PASS ", "Verified sing-box")):
                         print(ascii(line)[1:-1])
-        if ("TVX_SYSTEMD_FAIL" in data or data.count("TVX_SYSTEMD_INSTALLED") != 1
+        if ("TVX_SYSTEMD_FAIL" in data or "PASS managed tunnel rollback" not in data or data.count("TVX_SYSTEMD_INSTALLED") != 1
                 or data.count("TVX_SYSTEMD_PASS") != 1):
             sys.exit("User manager lab did not pass")
 

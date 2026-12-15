@@ -61,7 +61,7 @@ For a portable workspace add `--portable --data-dir "$workspace"` to every comma
 
 Start `tunvexa daemon run` under a user service manager. Use `tunvexa --daemon` for the dashboard or `tunvexa connect --daemon --profile "$id" --probe "$probe" --auto-reconnect` in another terminal. Check `status` for the verified state. A managed connection survives closing the dashboard. The service starts idle after a restart. [Installation and removal](docs/installation.md) describes the user unit and internal packages.
 
-Local listeners also accept `--mixed-port`, `--listen ::1` and `--auth-file`. Read the [credential requirements](docs/cli.md) before operating on a shared system. Linux TUN, WireGuard, OpenVPN and OpenConnect adapters run in isolated network tests. The [optional Xray build](docs/engine-management.md) handles a restricted VLESS XHTTP profile. Host tunnel activation remains blocked. [SSH safety and recovery](docs/network-recovery.md) covers the test boundary.
+Local listeners also accept `--mixed-port`, `--listen ::1` and `--auth-file`. Read the [credential requirements](docs/cli.md) before operating on a shared system. Linux TUN, WireGuard, OpenVPN and OpenConnect adapters run in isolated network tests. The [optional Xray build](docs/engine-management.md) handles a restricted VLESS XHTTP profile. The installed CLI and daemon ran full VLESS and split VMess over TLS in a detached systemd VM. Activation requires a separately provisioned, restricted network service. User packages do not install it. [SSH safety and recovery](docs/network-recovery.md) covers the test boundary.
 
 ## Verification
 

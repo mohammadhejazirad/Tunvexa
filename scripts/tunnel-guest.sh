@@ -1,0 +1,188 @@
+# Sourced only by recovery-guest.sh in the isolated systemd guest.
+grep -qw tvxlab=systemd /proc/cmdline
+test "$(readlink /proc/$holder/ns/net)" != "$TVX_OUTSIDE"
+test -z "$(/usr/bin/ip route show default)"
+echo TVX_SYSTEMD_TUN_START
+/usr/bin/ip addr add 198.18.1.10/32 dev lo
+/usr/bin/ip -6 addr add 2001:db8:1::10/128 dev lo nodad
+cp /root/peer-key /run/peer-key
+cp /root/unlock /home/lab/unlock
+chown 1001:1001 /run/peer-key
+chown 1000:1000 /home/lab/unlock
+chmod 600 /run/peer-key /home/lab/unlock
+/usr/bin/setpriv --reuid=1001 --regid=1001 --clear-groups --no-new-privs /lab/lab-server-systemd run -c stdin </root/peer.json >/dev/null 2>&1 &
+remote=$!
+/usr/bin/setpriv --reuid=1001 --regid=1001 --clear-groups --no-new-privs /lab/network.test -test.run='^TestServiceOrigin$' &
+origin=$!
+app=/home/lab/.local/lib/tunvexa/tunvexa
+as_user() {
+    ns /usr/bin/setpriv --reuid=1000 --regid=1000 --groups=1003 --no-new-privs "$@"
+}
+as_user /lab/tunvexa install --user --yes >/dev/null
+cli() {
+    as_user "$app" --json --data-dir "$vault" --passphrase-file /home/lab/unlock "$@"
+}
+safe() {
+    test ! -e "$state/network.json"
+    snapshot >/run/actual
+    cmp /run/before /run/actual
+    test -z "$(ns /usr/bin/ip link show dev tvx0 2>/dev/null || true)"
+}
+await_state() {
+    j=0
+    while [ "$j" -lt 125 ]; do
+        result=$(cli status || true)
+        if echo "$result" | grep -q "\"state\":\"$1\""; then return; fi
+        if echo "$result" | grep -q '"state":"Failed"'; then break; fi
+        j=$((j+1))
+        sleep .08
+    done
+    echo "TVX_SYSTEMD_MISSING_$1"
+    echo "$result"
+    exit 1
+}
+policy() {
+    printf '{"Version":2,"UID":1000,"SSH":"%s","Policy":{"Endpoint":"192.0.2.2:%s","Carrier":"tcp","MTU":%s,"Include":%s,"Confirmation":%s},"Activation":{"Protocol":"%s","SNI":"peer.test","IPv4":"198.18.1.10:18443","IPv6":"[2001:db8:1::10]:18443"}}' \
+        "$SSH_CONNECTION" "$upstream" "$1" "$routes" "$2" "$proto" >"$state/policy.json"
+}
+review() {
+    cli connect "$id" --mode tunnel --daemon --dry-run
+}
+start_tunnel() {
+    cli connect "$id" --mode tunnel --daemon --plan "$plan" --yes --auto-reconnect
+}
+launch() {
+    result=$(start_tunnel) || { echo "$result"; exit 1; }
+    echo "$result" | grep -q '"state":"Validating"'
+}
+worker_pid() {
+    for pid in $(cat /proc/"$daemon"/task/*/children); do
+        if [ "$(readlink /proc/"$pid"/exe)" = "$app-core" ]; then echo "$pid"; fi
+    done
+}
+for proto in vless vmess; do
+    echo "TVX_SYSTEMD_PREPARE_$proto"
+    vault=/home/lab/"$proto"
+    routes=null
+    upstream=14443
+    if [ "$proto" = vmess ]; then
+        upstream=14444
+        routes='["198.18.1.0/24","2001:db8:1::/64"]'
+    fi
+    kill -0 "$origin"
+    kill -0 "$remote"
+    cli profiles import --stdin </root/"$proto" >/dev/null
+    id=$(cli profiles list | sed -n 's/.*"id":"\([a-zA-Z0-9]*\)".*/\1/p')
+    test -n "$id"
+    /usr/bin/nsenter -t "$holder" -n /usr/bin/setpriv --reuid=1000 --regid=1000 --groups=1003 --no-new-privs \
+        "$app" daemon run --data-dir "$vault" &
+    daemon=$!
+    await_state Disconnected
+    policy 1400 0
+    if [ "$proto" = vless ]; then
+        # The shipped recovery-only unit must reject even a v2 policy.
+        if review >/dev/null; then exit 1; fi
+        safe
+        printf 'ExecStart=\nExecStart=/usr/libexec/tunvexa-helper --approved-tunnel\n' >>/run/systemd/system/tunvexa-network@.service.d/lab.conf
+        systemctl daemon-reload
+    fi
+    echo TVX_SYSTEMD_REVIEW
+    report=$(review) || { echo "$report"; exit 1; }
+    if echo "$report" | grep -Eq '192\.0\.2\.|198\.18\.|peer\.test|2001:db8'; then exit 1; fi
+    plan=$(echo "$report" | sed -n 's/.*"plan_id":"\([0-9a-f]*\)".*/\1/p')
+    test "${#plan}" = 64
+    safe
+    policy 1380 0
+    code=0
+    start_tunnel >/dev/null || code=$?
+    test "$code" = 7
+    safe
+    policy 1400 0
+    printf 'nameserver 198.18.0.54\n' >/etc/resolv.conf
+    code=0
+    start_tunnel >/dev/null || code=$?
+    test "$code" = 7
+    printf 'nameserver 198.18.0.53\n' >/etc/resolv.conf
+    safe
+    if [ "$proto" = vless ]; then
+        policy 1400 3000000000
+        plan=$(review | sed -n 's/.*"plan_id":"\([0-9a-f]*\)".*/\1/p')
+        launch
+        await_state Verifying
+        heartbeat no-second-login
+        await_state Failed
+        safe
+        echo "PASS withheld fresh login, short confirmation timeout and automatic rollback"
+        policy 1400 0
+        plan=$(review | sed -n 's/.*"plan_id":"\([0-9a-f]*\)".*/\1/p')
+    fi
+    echo "TVX_SYSTEMD_LAUNCH_$proto"
+    launch
+    await_state Verifying
+    heartbeat "active-$proto"
+    sleep .25
+    cli status | grep -q '"state":"Verifying"'
+    # Hold a fresh authenticated login open for the service observation.
+    (echo "second-$proto"; sleep 4) | login >"/run/second-$proto" &
+    await_state Connected
+    grep -qx "second-$proto" "/run/second-$proto"
+    cli status | grep -q '"tunnel_interface":"tvx0"'
+    verified=$(cli status | sed -n 's/.*"verified_at":"\([^"]*\)".*/\1/p')
+    test -n "$verified"
+    as_user /lab/network.test -test.run='^TestServiceTransfer$'
+    sleep 1.2
+    counters=$(cli status)
+    echo "$counters" | grep -Fq "\"verified_at\":\"$verified\""
+    for direction in upload download; do
+        bytes=$(echo "$counters" | sed -n "s/.*\"${direction}_bytes\":\([0-9]*\).*/\1/p")
+        test "$bytes" -ge 65536
+    done
+    code=0
+    as_user "$app" --data-dir "$vault" exec -- /bin/true || code=$?
+    test "$code" = 5
+    pid=$(worker_pid)
+    test "$pid" -gt 1
+    kill -9 "$pid"
+    await_state Reconnecting
+    heartbeat "retry-$proto"
+    await_state Connected
+    new=$(worker_pid)
+    test "$new" -gt 1 && test "$new" != "$pid"
+    as_user /lab/network.test -test.run='^TestServiceTransfer$'
+    heartbeat "after-$proto"
+    echo "PASS managed $proto TLS, fresh SSH, dual-stack HTTPS and UDP before and after worker SIGKILL"
+    if [ "$proto" = vless ]; then
+        cli disconnect | grep -q '"state":"Disconnecting"'
+        await_state Disconnected
+        safe
+        plan=$(review | sed -n 's/.*"plan_id":"\([0-9a-f]*\)".*/\1/p')
+        launch
+        await_state Verifying
+        heartbeat guard-loss
+        (echo guard-relogin; sleep 4) | login >/run/extra &
+        await_state Connected
+        helper=$(systemctl show --value -p MainPID 'tunvexa-network@*.service' | awk '$1>1 {print $1}')
+        test "$helper" -gt 1
+        kill -9 "$helper"
+        await_state Failed
+        test -s "$state/network.json"
+        ns /usr/sbin/nft list tables | grep -q tvx_
+        test -z "$(worker_pid)"
+        heartbeat retained
+        recover | grep -q 'Recovered the service-owned network lease'
+        safe
+        echo "PASS watchdog SIGKILL, worker reaped, protection retained, authorized CLI recovery"
+        kill "$daemon"
+        wait "$daemon"
+    else
+        kill -9 "$daemon"
+        wait "$daemon" || true
+        j=0
+        while [ -e "$state/network.json" ] && [ "$j" -lt 80 ]; do sleep .1; j=$((j+1)); done
+        safe
+    fi
+    heartbeat "reverted-$proto"
+done
+kill "$remote" "$origin"
+as_user /lab/tunvexa uninstall --user --yes >/dev/null
+echo "PASS managed tunnel rollback on explicit stop and daemon SIGKILL"

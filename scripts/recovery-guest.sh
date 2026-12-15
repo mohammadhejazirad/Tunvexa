@@ -14,7 +14,7 @@ test -c /dev/net/tun || mknod /dev/net/tun c 10 200
 chmod 666 /dev/net/tun
 for module in /mods/*.ko; do insmod "$module"; done
 export TVX_OUTSIDE="$(readlink /proc/self/ns/net)" TVX_LAB_DIR="$state"
-/usr/bin/unshare --net sleep 80 &
+/usr/bin/unshare --net sleep 125 &
 holder=$!
 trap 'kill "$holder" 2>/dev/null || true' EXIT
 i=0
@@ -39,6 +39,14 @@ ns /usr/bin/ip link set lo up
 ns /usr/bin/ip addr add 192.0.2.1/24 dev tvxlab
 ns /usr/bin/ip link set tvxlab up
 ns /usr/bin/ip route add default via 192.0.2.2
+# Wait for IPv6 duplicate address detection. Its new link-local route
+# would legitimately invalidate a previously reviewed dual-stack plan.
+i=0
+until ns /usr/bin/ip -6 route show table local dev tvxlab | grep -q 'local fe80:'; do
+    i=$((i+1))
+    test "$i" -le 100
+    sleep .05
+done
 ns /usr/sbin/nft add table inet unrelated
 printf 'nameserver 198.18.0.53\n' >/etc/resolv.conf
 mkdir -p /run/systemd/system/tunvexa-network@.service.d
@@ -77,7 +85,8 @@ export SSH_CONNECTION="192.0.2.2 $port 192.0.2.1 43210" TVX_TRIAL=checkpoint-5
 snapshot() {
     ns /usr/bin/ip -j -4 rule
     ns /usr/bin/ip -j -6 rule
-    ns /usr/bin/ip -j route show table main
+    ns /usr/bin/ip -j -4 route show table all
+    ns /usr/bin/ip -j -6 route show table all
     ns /usr/sbin/nft -j list ruleset
     cat /etc/resolv.conf
 }
@@ -97,6 +106,7 @@ cmp /run/before /run/after
 heartbeat restored
 test "$(echo reconnected | login)" = reconnected
 recover | grep -q 'No network recovery journal'
+. /lab/tunnel-guest.sh
 rm /run/systemd/system/tunvexa-network@.service.d/lab.conf
 systemctl daemon-reload
 echo "PASS CLI recovery after SIGKILL, systemd socket, unchanged main routes and firewall, existing and fresh SSH"
