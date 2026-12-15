@@ -211,3 +211,9 @@ trojan-stock: build
 trojan-repeat: build
 	TVX_STOCK_PEER=0 sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"
 	python3 scripts/trojan-trials.py lab "$(TROJAN_RUNS)"
+
+.PHONY: trojan-network
+trojan-network: TROJAN_RUNS = 50
+trojan-network: build
+	TVX_STOCK_PEER=1 sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)-stock"
+	TUNVEXA_TEST_SERVER="$(TUNVEXA_TEST_SERVER)-stock" python3 scripts/trojan_network.py "$(TROJAN_RUNS)"
