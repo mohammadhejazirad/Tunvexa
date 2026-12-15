@@ -17,7 +17,7 @@ import (
 
 // Linux amd64, tools/core/go.mod and build.sh. Changing the build requires
 // reviewing its provenance and regenerating the digest and integration evidence.
-const digest = "d90c43a6ad315784d26d56286da43813809295d669b9e584cbea853763ebcb29"
+const digest = "51d00ec5d5e078fbb57e1bf59d69b5d8d8417b20bb9df0e7bf3ec642179f5365"
 
 func openCore(path string) (*os.File, error) {
 	return checkedFile(path, 24039584, digest)

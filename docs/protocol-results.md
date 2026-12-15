@@ -1,6 +1,6 @@
 # Local protocol results
 
-Host Linux 7.0.0-48-generic x86_64. Worker SHA-256 `d90c43a6ad315784d26d56286da43813809295d669b9e584cbea853763ebcb29`.
+Host Linux 7.0.0-48-generic x86_64. Worker SHA-256 `51d00ec5d5e078fbb57e1bf59d69b5d8d8417b20bb9df0e7bf3ec642179f5365`.
 
 Generated from Go test events by `make matrix`. For scope and limitations see [the protocol notes](protocol-matrix.md).
 
