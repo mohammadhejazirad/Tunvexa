@@ -23,6 +23,7 @@ check:
 	TUNVEXA_TEST_CORE= go test -race -cover ./...
 	go test -parallel 4 -run '^$$' -fuzz FuzzParse -fuzztime=6s ./internal/profiles
 	go test -parallel 4 -run '^$$' -fuzz FuzzControl -fuzztime=6s ./internal/engine
+	go test -parallel 4 -run '^$$' -fuzz FuzzMigration -fuzztime=6s ./internal/migrate
 
 integration: build
 	sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"

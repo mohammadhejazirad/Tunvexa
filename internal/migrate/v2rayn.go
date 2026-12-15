@@ -4,7 +4,9 @@ package migrate
 
 import (
 	"bytes"
+	"encoding/base64"
 	"encoding/json"
+	"net"
 	"net/url"
 	"strconv"
 	"strings"
@@ -12,6 +14,7 @@ import (
 
 	"tunvexa/internal/domain"
 	"tunvexa/internal/profiles"
+	"tunvexa/internal/subscriptions"
 )
 
 // Report contains counts only. It never includes passwords or subscription URLs.
@@ -29,14 +32,11 @@ func ParseGUI(data []byte) (Report, error) {
 	if len(data) == 0 || len(data) > profiles.MaxBytes || !utf8.Valid(data) {
 		return Report{}, domain.Fail(domain.Invalid, "The v2rayN file could not be read.")
 	}
-	folded, err := fold(data)
+	doc, err := document(data)
 	if err != nil {
-		return Report{}, domain.Fail(domain.Invalid, "The v2rayN file is not the tested JSON export. SQLite guiNDB.db is not imported.")
+		return Report{}, err
 	}
-	var doc map[string]json.RawMessage
-	if json.Unmarshal(folded, &doc) != nil {
-		return Report{}, domain.Fail(domain.Invalid, "The v2rayN file is not the tested JSON export.")
-	}
+	count, size := 0, 0
 	var report Report
 	report.Notes = append(report.Notes, "Read-only import of v2rayN 7.25.6 JSON fields. The source file was not modified.")
 	var lines [][]byte
@@ -45,13 +45,22 @@ func ParseGUI(data []byte) (Report, error) {
 		if !ok {
 			continue
 		}
-		var items []map[string]any
-		if json.Unmarshal(raw, &items) != nil {
+		items, valid := raw.([]any)
+		if !valid {
 			report.Skipped++
 			report.Notes = append(report.Notes, "A profile list could not be read and was skipped.")
 			continue
 		}
-		for _, item := range items {
+		count += len(items)
+		if count > profiles.MaxRecords {
+			return Report{}, malformed
+		}
+		for _, v := range items {
+			item, ok := v.(map[string]any)
+			if !ok {
+				report.Skipped++
+				continue
+			}
 			line, skip := profileURI(item)
 			if skip != "" {
 				report.Skipped++
@@ -64,6 +73,10 @@ func ParseGUI(data []byte) (Report, error) {
 				report.Skipped++
 				continue
 			}
+			size += len(line) + 1
+			if size > profiles.MaxBytes+1 {
+				return Report{}, malformed
+			}
 			lines = append(lines, line)
 			report.Profiles++
 		}
@@ -73,14 +86,23 @@ func ParseGUI(data []byte) (Report, error) {
 		if !ok {
 			continue
 		}
-		var items []map[string]any
-		if json.Unmarshal(raw, &items) != nil {
+		items, valid := raw.([]any)
+		if !valid {
 			report.Notes = append(report.Notes, "A subscription list could not be read and was skipped.")
 			continue
 		}
-		for _, item := range items {
+		count += len(items)
+		if count > profiles.MaxRecords {
+			return Report{}, malformed
+		}
+		for _, v := range items {
+			item, ok := v.(map[string]any)
+			if !ok {
+				report.Skipped++
+				continue
+			}
 			u, _ := item["url"].(string)
-			if strings.HasPrefix(strings.ToLower(u), "https://") && !strings.Contains(u, "@") {
+			if subscriptions.PublicURL(u) {
 				report.Subscriptions++
 			} else if u != "" {
 				report.Skipped++
@@ -97,36 +119,11 @@ func ParseGUI(data []byte) (Report, error) {
 	return report, nil
 }
 
-func fold(data []byte) ([]byte, error) {
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.UseNumber()
-	var v any
-	if err := dec.Decode(&v); err != nil {
-		return nil, err
-	}
-	return json.Marshal(lower(v))
-}
-
-func lower(v any) any {
-	switch t := v.(type) {
-	case map[string]any:
-		m := make(map[string]any, len(t))
-		for k, val := range t {
-			m[strings.ToLower(k)] = lower(val)
-		}
-		return m
-	case []any:
-		for i := range t {
-			t[i] = lower(t[i])
-		}
-		return t
-	default:
-		return v
-	}
-}
-
 func profileURI(item map[string]any) ([]byte, string) {
-	kind, _ := num(item["configtype"])
+	kind, ok := num(item["configtype"])
+	if !ok {
+		return nil, "An invalid profile type was skipped."
+	}
 	if insecure(item["allowinsecure"]) {
 		return nil, "Profiles that disable certificate checks were skipped."
 	}
@@ -137,6 +134,34 @@ func profileURI(item map[string]any) ([]byte, string) {
 		return nil, "WireGuard entries were skipped. Import a .conf file instead."
 	case 12, 13, 14, 101, 102:
 		return nil, "Policy groups, chains, MASQUE, Naive and raw outbounds were skipped."
+	}
+	const incompatible = "A profile had unsupported security, credentials or transport settings and was skipped."
+	for k, v := range item {
+		if v == nil || v == "" {
+			continue
+		}
+		switch k {
+		case "configtype", "port", "allowinsecure", "indexid", "subid", "sort", "issub", "configversion":
+		case "protoextraobj", "protocolextra":
+			box, ok := v.(map[string]any)
+			if !ok || len(box) > 1 {
+				return nil, incompatible
+			}
+			for name, x := range box {
+				if name != "ssmethod" || kind != 3 {
+					return nil, incompatible
+				}
+				if _, ok := x.(string); !ok {
+					return nil, incompatible
+				}
+			}
+		case "address", "password", "username", "network", "path", "remarks", "sni", "streamsecurity", "security", "requesthost", "alpn", "flow", "publickey", "shortid", "fingerprint":
+			if _, ok := v.(string); !ok {
+				return nil, incompatible
+			}
+		default:
+			return nil, incompatible
+		}
 	}
 	host, _ := item["address"].(string)
 	port, _ := num(item["port"])
@@ -153,20 +178,46 @@ func profileURI(item map[string]any) ([]byte, string) {
 	if !domain.Name(remarks) {
 		remarks = ""
 	}
+	field := func(k string) string { v, _ := item[k].(string); return v }
+	if security != "" && security != "none" && security != "tls" && security != "reality" {
+		return nil, incompatible
+	}
+	if security == "reality" && kind != 5 || security == "tls" && (kind == 3 || kind == 4) ||
+		security == "none" && (kind == 6 || kind == 7 || kind == 8 || kind == 11) {
+		return nil, incompatible
+	}
+	if user != "" && kind != 4 && kind != 8 && kind != 10 {
+		return nil, incompatible
+	}
+	if field("security") != "" && kind != 1 && kind != 3 && !(kind == 5 && field("security") == "none") {
+		return nil, incompatible
+	}
+	if network != "" && network != "tcp" && kind != 1 && kind != 5 && kind != 6 {
+		return nil, incompatible
+	}
+	if (kind == 7 || kind == 8) && network != "" {
+		return nil, incompatible
+	}
 	q := url.Values{}
 	if network != "" && network != "tcp" {
 		q.Set("type", network)
 	}
-	if path != "" {
-		q.Set("path", path)
+	for key, value := range map[string]string{"sni": sni, "path": path, "host": field("requesthost"), "alpn": field("alpn"), "flow": field("flow"), "pbk": field("publickey"), "sid": field("shortid"), "fp": field("fingerprint")} {
+		if value != "" {
+			q.Set(key, value)
+		}
 	}
-	if sni != "" {
-		q.Set("sni", sni)
+	if q.Has("flow") && kind != 5 || security != "reality" && (q.Has("pbk") || q.Has("sid") || q.Has("fp")) {
+		return nil, incompatible
+	}
+	if network == "grpc" && kind != 1 {
+		q.Del("path")
+		q.Set("serviceName", path)
 	}
 	var raw string
 	switch kind {
 	case 1:
-		payload := map[string]string{"v": "2", "ps": remarks, "add": host, "port": strconv.Itoa(port), "id": pass, "aid": "0", "net": or(network, "tcp"), "type": "none", "host": "", "path": path, "tls": tlsName(security), "scy": "auto"}
+		payload := map[string]string{"v": "2", "ps": remarks, "add": host, "port": strconv.Itoa(port), "id": pass, "aid": "0", "net": or(network, "tcp"), "type": "none", "host": field("requesthost"), "alpn": field("alpn"), "path": path, "tls": tlsName(security), "scy": or(field("security"), "auto")}
 		if sni != "" {
 			payload["sni"] = sni
 		}
@@ -174,11 +225,15 @@ func profileURI(item map[string]any) ([]byte, string) {
 		if err != nil {
 			return nil, "A VMess profile was skipped."
 		}
-		raw = "vmess://" + base64Std(b)
+		raw = "vmess://" + base64.StdEncoding.EncodeToString(b)
 	case 3:
 		method, _ := item["security"].(string)
-		if method == "" {
-			method = extra(item, "ssmethod")
+		if a, b := methodFrom(item, "protoextraobj"), methodFrom(item, "protocolextra"); a != "" && b != "" && a != b {
+			return nil, incompatible
+		} else if x := or(a, b); method == "" {
+			method = x
+		} else if x != "" && x != method {
+			return nil, incompatible
 		}
 		if method == "" || pass == "" {
 			return nil, "A Shadowsocks profile was missing a method and was skipped."
@@ -191,12 +246,12 @@ func profileURI(item map[string]any) ([]byte, string) {
 		if security == "tls" || security == "reality" {
 			q.Set("security", security)
 		}
-		raw = "vless://" + url.PathEscape(pass) + "@" + hostPort(host, port)
+		raw = "vless://" + url.User(pass).String() + "@" + hostPort(host, port)
 	case 6:
 		q.Set("security", "tls")
-		raw = "trojan://" + url.PathEscape(pass) + "@" + hostPort(host, port)
+		raw = "trojan://" + url.User(pass).String() + "@" + hostPort(host, port)
 	case 7:
-		raw = "hysteria2://" + url.PathEscape(pass) + "@" + hostPort(host, port)
+		raw = "hysteria2://" + url.User(pass).String() + "@" + hostPort(host, port)
 	case 8:
 		raw = "tuic://" + url.UserPassword(user, pass).String() + "@" + hostPort(host, port)
 	case 10:
@@ -206,11 +261,11 @@ func profileURI(item map[string]any) ([]byte, string) {
 		}
 		raw = scheme + "://" + userinfo(user, pass) + hostPort(host, port)
 	case 11:
-		raw = "anytls://" + url.PathEscape(pass) + "@" + hostPort(host, port)
+		raw = "anytls://" + url.User(pass).String() + "@" + hostPort(host, port)
 	default:
 		return nil, "An unrecognized profile type was skipped."
 	}
-	if q.Encode() != "" && kind != 1 && kind != 3 && kind != 4 && kind != 10 {
+	if q.Encode() != "" && kind != 1 {
 		raw += "?" + q.Encode()
 	}
 	if remarks != "" && kind != 1 {
@@ -219,38 +274,37 @@ func profileURI(item map[string]any) ([]byte, string) {
 	return []byte(raw), ""
 }
 
-func extra(item map[string]any, key string) string {
-	box, _ := item["protoextraobj"].(map[string]any)
-	if box == nil {
-		box, _ = item["protocolextra"].(map[string]any)
-	}
-	s, _ := box[key].(string)
-	return s
+func methodFrom(item map[string]any, boxName string) string {
+	box, _ := item[boxName].(map[string]any)
+	method, _ := box["ssmethod"].(string)
+	return method
 }
 
 func insecure(v any) bool {
-	s, _ := v.(string)
-	return strings.EqualFold(s, "true") || s == "1"
+	switch x := v.(type) {
+	case nil:
+		return false
+	case bool:
+		return x
+	case json.Number:
+		return x.String() != "0"
+	case string:
+		return x != "" && x != "0" && !strings.EqualFold(x, "false")
+	default:
+		return true
+	}
 }
 
 func num(v any) (int, bool) {
-	switch t := v.(type) {
-	case json.Number:
-		n, err := t.Int64()
-		return int(n), err == nil
-	case float64:
-		return int(t), true
-	default:
+	x, ok := v.(json.Number)
+	if !ok {
 		return 0, false
 	}
+	n, e := strconv.ParseUint(x.String(), 10, 16)
+	return int(n), e == nil
 }
 
-func hostPort(host string, port int) string {
-	if strings.Contains(host, ":") {
-		host = "[" + host + "]"
-	}
-	return host + ":" + strconv.Itoa(port)
-}
+func hostPort(host string, port int) string { return net.JoinHostPort(host, strconv.Itoa(port)) }
 
 func userinfo(user, pass string) string {
 	if user == "" && pass == "" {
@@ -280,34 +334,4 @@ func contains(items []string, s string) bool {
 		}
 	}
 	return false
-}
-
-func base64Std(b []byte) string {
-	const table = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-	var out strings.Builder
-	for i := 0; i < len(b); i += 3 {
-		var n uint32
-		remain := len(b) - i
-		switch {
-		case remain >= 3:
-			n = uint32(b[i])<<16 | uint32(b[i+1])<<8 | uint32(b[i+2])
-			out.WriteByte(table[n>>18&63])
-			out.WriteByte(table[n>>12&63])
-			out.WriteByte(table[n>>6&63])
-			out.WriteByte(table[n&63])
-		case remain == 2:
-			n = uint32(b[i])<<16 | uint32(b[i+1])<<8
-			out.WriteByte(table[n>>18&63])
-			out.WriteByte(table[n>>12&63])
-			out.WriteByte(table[n>>6&63])
-			out.WriteByte('=')
-		default:
-			n = uint32(b[i]) << 16
-			out.WriteByte(table[n>>18&63])
-			out.WriteByte(table[n>>12&63])
-			out.WriteByte('=')
-			out.WriteByte('=')
-		}
-	}
-	return out.String()
 }

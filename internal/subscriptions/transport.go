@@ -45,7 +45,7 @@ func checkedDial(lookup lookupFunc, connect dialFunc, pin netip.Addr) dialFunc {
 				if ip.Unmap() != pin {
 					return nil, blocked
 				}
-			} else if !public(ip) {
+			} else if !PublicAddress(ip) {
 				return nil, blocked
 			}
 		}
@@ -59,6 +59,20 @@ func checkedDial(lookup lookupFunc, connect dialFunc, pin netip.Addr) dialFunc {
 		}
 		return nil, failed
 	}
+}
+
+// PublicURL checks a candidate without DNS or network access. Fetch validates
+// every resolved address again and dials only checked IP literals.
+func PublicURL(raw string) bool {
+	if (Policy{}).Validate(raw) != nil || strings.ContainsAny(raw, " #") {
+		return false
+	}
+	u, _ := url.Parse(raw)
+	host := strings.ToLower(u.Hostname())
+	if ip, err := netip.ParseAddr(host); err == nil {
+		return PublicAddress(ip)
+	}
+	return host != "localhost" && !strings.HasSuffix(host, ".localhost") && strings.Trim(host, "0123456789.") != ""
 }
 
 func (p Policy) Validate(raw string) error {

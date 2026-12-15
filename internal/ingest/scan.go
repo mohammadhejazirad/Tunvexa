@@ -5,11 +5,13 @@ package ingest
 import (
 	"bytes"
 	"encoding/base64"
+	"net/url"
 	"strings"
 	"unicode/utf8"
 
 	"tunvexa/internal/domain"
 	"tunvexa/internal/profiles"
+	"tunvexa/internal/subscriptions"
 )
 
 // Result counts what a later import may store. Body contains only accepted
@@ -52,12 +54,14 @@ func Scan(data []byte) (Result, error) {
 		if len(line) == 0 || line[0] == '#' {
 			continue
 		}
+		if r.Total >= profiles.MaxRecords {
+			return Result{}, domain.Fail(domain.Invalid, "Too many records.")
+		}
+		r.Total++
 		if len(line) > 16384 {
-			r.Total++
 			r.Invalid++
 			continue
 		}
-		r.Total++
 		kind, body := classify(line)
 		switch kind {
 		case "profile":
@@ -74,9 +78,6 @@ func Scan(data []byte) (Result, error) {
 			r.Ambiguous++
 		default:
 			r.Invalid++
-		}
-		if r.Total > profiles.MaxRecords {
-			return Result{}, domain.Fail(domain.Invalid, "Invalid profile or subscription. Check the format, credentials and size limits.")
 		}
 	}
 	if r.Subscriptions > 0 {
@@ -99,11 +100,11 @@ func classify(line []byte) (string, []byte) {
 		return classifyURI(s)
 	}
 	raw, err := decode(s)
-	if err != nil || !bytes.Contains(raw, []byte("://")) {
+	defer clear(raw)
+	if err != nil || !utf8.Valid(raw) || bytes.ContainsAny(raw, "\r\n") || !bytes.Contains(raw, []byte("://")) {
 		return "invalid", nil
 	}
 	kind, body := classifyURI(string(bytes.TrimSpace(raw)))
-	clear(raw)
 	if kind != "profile" {
 		return "invalid", nil
 	}
@@ -122,13 +123,17 @@ func classifyURI(s string) (string, []byte) {
 		}
 		return "profile", []byte(s)
 	case "https":
-		if strings.Contains(rest, "@") {
+		u, e := url.Parse(s)
+		if e != nil {
+			return "invalid", nil
+		}
+		if u.User != nil {
 			if _, err := profiles.Parse([]byte(s)); err != nil {
 				return "invalid", nil
 			}
 			return "profile", []byte(s)
 		}
-		if strings.HasPrefix(rest, "127.") || strings.HasPrefix(rest, "[::1]") || strings.HasPrefix(rest, "localhost") {
+		if !subscriptions.PublicURL(s) {
 			return "invalid", nil
 		}
 		return "subscription", nil
@@ -139,7 +144,7 @@ func classifyURI(s string) (string, []byte) {
 
 func decode(s string) ([]byte, error) {
 	s = strings.TrimSpace(s)
-	if len(s) < 16 || strings.ContainsAny(s, " \t:/#") {
+	if len(s) < 16 || strings.ContainsAny(s, " \t:#") {
 		return nil, domain.Fail(domain.Invalid, "ignored")
 	}
 	enc := base64.StdEncoding
@@ -149,5 +154,5 @@ func decode(s string) ([]byte, error) {
 	if len(s)%4 != 0 {
 		enc = enc.WithPadding(base64.NoPadding)
 	}
-	return enc.DecodeString(s)
+	return enc.Strict().DecodeString(s)
 }
