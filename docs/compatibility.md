@@ -18,9 +18,9 @@ Reviewed 2026-12-16. All targets remain blocked for production. A PASS applies o
 | Alpine Linux 3.25.0 minirootfs | PASS, limited guest | NOT RUN | APK install, upgrade, reinstall and purge, 33 loopback proxy cases on musl userspace in KVM with Alpine 7.3.9-0-virt and Ubuntu 7.0.0-48-generic kernels. The encrypted vault survived removal. OpenRC 0.64.3 user runlevel and supervised restart passed. Full distribution boot and installed tunnel untested. |
 | Linux Mint | NOT RUN | NOT RUN | Desktop settings and network manager unverified. |
 | NixOS | NOT RUN | NOT RUN | Fixed executable paths and service integration need adaptation. |
-| Windows 11 | NOT RUN | NOT RUN | ZIP and MSI built. Requires native ACLs, named pipe, service, network APIs and signed drivers. |
-| Supported Windows Server releases | NOT RUN | NOT RUN | Requires independent server and headless checks. |
-| macOS 26 | PASS, PKG inspection only | NOT RUN | Intel and Apple Silicon archives built. Native utun, helper, launchd, signing and notarization outstanding. |
+| Windows 11 | NOT RUN | PASS, parser and version only | ZIP and MSI built. Requires native ACLs, named pipe, service, network APIs and signed drivers. |
+| Windows Server 2025 | PASS, parser and version only | NOT RUN | Requires independent server and headless checks. |
+| macOS 26 | PASS, PKG inspection only | PASS, PKG inspection only | Intel and Apple Silicon archives built. Native utun, helper, launchd, signing and notarization outstanding. |
 
 The developer host ran the ordinary account builds. The [KVM launcher](../scripts/network-vm.py) used a minimal Ubuntu kernel and userspace in an isolated guest with a serial console. A dedicated [ocserv guest](../scripts/ocserv-vm.py) tested OpenConnect. Guest tests used no desktop or external NIC. No host routing, DNS, firewall or autostart change was made.
 

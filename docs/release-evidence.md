@@ -2,12 +2,21 @@
 
 **Release blocked.** All ten gates in the [acceptance register](test-plan.md) have open items. No production authorization, public version, tag, or release was created.
 
+## Managed HTTPUpgrade follow-up
+
+Three independent systemd guests completed all 18 policies at 0cf32c2, including Trojan over TLS HTTPUpgrade against unmodified sing-box 1.14.9. Each accepted policy required an authenticated second SSH session, dual-stack 32 KiB HTTPS and 512-byte UDP echoes, worker termination, automatic reconnection and repeated transfers. The helper allows only TCP as the carrier for this combination. The worker hash is unchanged. The new controller SHA-256 is `45962b1d634d10b134d855d8d88b601fab93b8cf87e820a8d9b8c377122f065c` and helper SHA-256 is `5903b5d37c4006d4d3950038fab3df2012e5a8635234af12d243c680319c85d4`. The updated [package inventory](package-sizes.json) covers the 18 local unsigned packages. Both long-duration workloads were restarted for these changes. Their completion is pending.
+
+At 0cf32c2, `make check`, `TVX_GNOME_TEST=1 make integration`, `TVX_STOCK_PEER=1 make matrix stress` and `make osv` passed. The generated stock matrix compared byte-for-byte equal. The 100-cycle test ended at seven descriptors and two goroutines, unchanged from warm-up. The OSV control detected GO-2023-2102 and the eight actual inventories had zero advisory matches. The 24-hour pair started at 2026-12-16T01:56:21+03:30. Earlier controller hashes are excluded from this pair.
+
 ## Stabilization evidence
 
 - The [424f8ab check run](https://github.com/mohammadhejazirad/Tunvexa/actions/runs/49658892775) passed Linux arm64 native proxy transfers, 100 cycles with nine descriptors and two goroutines at both ends, user installation, recovery and PTY tests. Windows native smoke checks cover parser and controller version only. The first 1ae4862 run stopped when sum.golang.org returned an HTTP/2 stream failure during OSV tool installation. The transport change retained checksum validation. Source scans and all eight OSV inventories passed on the next run.
 - Using a private archive of 424f8ab, `make network-vm` on KVM at 1024 and 512 MiB passed paired sleep/wake cycles, reboot, fresh and existing SSH checks and all seven interruption checkpoints. `make systemd-vm` passed separately with the stock server, including daemon and guard loss, managed tunnel recovery, service restart and uninstall. Tests use an Ubuntu 7.0.0-48-generic kernel, no external guest NIC and separately provisioned policies.
-- The 9974c78 Linux amd64 controller SHA-256 is `b4642485d36dab31e071b88111fa553514645594c604361f6dcabe85c8c9299d`. Its worker is `ef0c76066850d6dc1e39b7a0e1be3432e01e8b8307b2eecaf2d6e8f357943b70`. See [stock results](protocol-results.md), [trial history](trojan-trials.json), [sizes and performance](size-report.md), [the current SBOM](sbom.cdx.json) and the [terminal capture](dashboard.png).
+- The 9974c78 Linux amd64 controller SHA-256 is `b4642485d36dab31e071b88111fa553514645594c604361f6dcabe85c8c9299d`. Its worker is `ef0c76066850d6dc1e39b7a0e1be3432e01e8b8307b2eecaf2d6e8f357943b70`. See [stock results](protocol-results.md), [trial history](trojan-trials.json) and the [terminal capture](dashboard.png).
 - `make check`, `TVX_GNOME_TEST=1 make integration`, staticcheck, actionlint, Gitleaks and verification of 18 local development packages passed. The GNOME test ran a real dconf service on a private D-Bus session in a temporary home. It verified a TLS request using the settings read back from dconf, restoration on TERM, recovery after KILL, conflict refusal and retention of exclusions. Both the normal dashboard exit and SIGKILL retained the same worker and both HTTPS paths. A full desktop and third-party applications remain untested.
+- This controller also passed the 512 and 1024 MiB network guests and the separately provisioned systemd guest. The 512 MiB kernel reported 463,524 KiB total at startup. First frame measured 39.07 ms with 17,371,136 idle RSS bytes. The 1024 MiB guest reported 978,848 KiB total at startup, 40.11 ms and 16,846,848 bytes. Neither is a physical VPS measurement.
+- Native WireGuard with PSK and OpenVPN TCP and UDP with mutual TLS passed in isolated namespaces. The ocserv VM accepted the OpenConnect client, verified a 32 KiB transfer and reconnect, and rejected the wrong credentials and an untrusted certificate. These were adapter tests. Enterprise MFA and production service provisioning are still open.
+- Isolated RPM and pacman transactions, Alpine 3.25 with the validated linux-virt APK, OpenRC restart and removal, encrypted vault persistence and all 33 Alpine proxy cases passed on amd64. No native Fedora or Arch boot was exercised.
 - Two new 24-hour workloads started against the 9974c78 archive. Their status is **incomplete**. Results for earlier workers cannot certify the new build. Recheck hashes and the complete event history before changing this gate.
 
 ## Earlier measurements
@@ -74,14 +83,14 @@ The initial activation trials observed a changed plan when Linux completed IPv6 
 
 A host `install --user --dry-run` returned policy code 7 because the existing application-independent library directory allowed group writes. The [installer test](../scripts/installation-test.py) reproduced rejection of both preview and install at mode 0775, verified unchanged permissions, then tested preview and installation in the private test home. No host permissions were modified.
 
-**Stock Trojan HTTPUpgrade remains a release blocker.** The default matrix uses a [test-peer-only change](provenance.md#trojan-lab-peer) to read the entire fixed header. No worker patch was made for this issue. The managed policy excludes this transport for Trojan.
+**Historical failure before the client handoff change.** The default matrix uses a [test-peer-only change](provenance.md#trojan-lab-peer) to read the entire fixed header. No worker patch was made for this issue. The managed policy excludes this transport for Trojan.
 
 | Trial | Stock 1.14.9 | Corrected lab peer | Observations |
 |---|---|---|---|
 | Earlier, smaller suite | 349/350 | 500/500 | Stock reconnect EOF with short header. |
 | Expanded suite, original port selection | 348/350 | 497/500 | Stock worker startup EOF and IPv6 UDP timeout with short header. Lab missed peer startup, worker startup EOF and one confirmed duplicate port. The two startup causes are uncertain. |
 | Reserved TCP and UDP ports, separate namespaces | 348/350 | 500/500 | Both stock failures reported short headers, during reconnect and IPv4 UDP. |
-| [Latest events](trojan-trials.json) with fragmented diagnostic detection | 345/350 | 500/500 | Five stock short-header reports. Two IPv6 origin failures and one each on reconnect, duplex and remote name. |
+| [Pre-change events](trojan-trials.json) with fragmented diagnostic detection | 345/350 | 500/500 | Five stock short-header reports. Two IPv6 origin failures and one each on reconnect, duplex and remote name. |
 
 Run `make trojan-stock TROJAN_RUNS=350` and `make trojan-repeat TROJAN_RUNS=500`. The [checker](../scripts/trojan-trials.py) requires the full set of Go subtests per trial. Deliberately omitting the IPv4 UDP subtest produced a successful Go command but an incomplete trial and nonzero checker exit as required. An initial unqualified skip pattern did not omit a nested test. The full test path was used for the negative control. The [nightly workflow](../.github/workflows/nightly-tests.yml) runs separate jobs for the stock and lab peers. A successful lab job cannot replace stock evidence.
 
