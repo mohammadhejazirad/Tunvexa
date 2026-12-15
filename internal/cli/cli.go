@@ -40,6 +40,7 @@ tunvexa [options] [command]
   profiles list [--search TEXT] [--group NAME] [--tag TAG] [--favorites]
       [--sort label|protocol|updated]
   profiles show ID | profiles test ID [--probe HTTPS_URL]
+  profiles batch --group NAME --probe HTTPS_URL
   profiles favorite ID | profiles rename ID --name LABEL
   profiles delete ID --yes
   subs add --name NAME --stdin (--direct | --via-proxy)
@@ -461,6 +462,9 @@ func (o *options) manage(ctx context.Context) (any, error) {
 	id := ""
 	if len(o.words) == 3 {
 		id = o.words[2]
+	}
+	if act == "batch" && group == "profiles" && id == "" {
+		return o.TestGroup(ctx, o.flags["group"])
 	}
 	if (act == "list" || act == "import" || act == "add") != (id == "") {
 		return nil, invalid

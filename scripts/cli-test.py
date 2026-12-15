@@ -133,6 +133,13 @@ proxy-groups:
         assert len(members) == 1 and members[0]["groups"] == ["Office", "Team"]
         assert call("profiles", "test", members[0]["id"], "--probe", url, "--http-port",
                     str(http_port), "--socks-port", str(socks))["state"] == "Disconnected"
+        local = call("profiles", "clone", identifier, "--name", "Batch second")["id"]
+        call("profiles", "group", local, "--name", "Team")
+        samples = call("profiles", "batch", "--group", "Team", "--probe", url)
+        assert [s["profile_id"] for s in samples] == [members[0]["id"], local]
+        assert all(s["verified_at"] and s["timings"]["http_connect"]["tls_us"] > 0 for s in samples)
+        call("profiles", "delete", local, "--yes")
+        print("PASS concurrent authenticated probes of subscription and local profiles")
         call("subs", "remove", sid, "--yes")
         assert call("subs", "list") == []
         assert len(call("profiles", "list")) == 1
