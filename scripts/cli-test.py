@@ -439,34 +439,50 @@ sys.stdout.buffer.write(conn.getresponse().read())
             assert time.monotonic() >= deadline
             print(f"PASS measured {duration} seconds with {attempts} scheduled restarts", flush=True)
         verify_paths(latest)
+        if os.getenv("TVX_GNOME_TEST") == "1":
+            subprocess.run([sys.executable, Path(__file__).with_name("gnome-test.py"),
+                            binary, directory / "storage", str(http_port), str(socks), str(origin.server_port), cert], check=True)
+            verify_paths(latest)
         current_worker = worker()
         # The dashboard has no passphrase or connection ownership.
-        master, slave = pty.openpty()
-        try:
-            termios.tcsetwinsize(slave, (30, 110))
-            dashboard = subprocess.Popen([binary, "--daemon", "--ascii", "--no-color",
-                                          "--data-dir", directory / "storage"],
-                                         stdin=slave, stdout=slave, stderr=slave,
-                                         start_new_session=True, env=dict(env, TERM="xterm-256color"))
+        for graceful in (True, False):
+            master, slave = pty.openpty()
             try:
-                captured = bytearray()
-                deadline = time.monotonic() + 8
-                while b"Proxy connected - apps must use proxy" not in captured or b"DAEMON" not in captured:
-                    if dashboard.poll() is not None or time.monotonic() > deadline or len(captured) > 1 << 20:
-                        raise RuntimeError("Managed dashboard did not display a verified connection")
-                    if select.select([master], [], [], .1)[0]:
-                        captured.extend(os.read(master, 16384))
-                assert password.encode() not in captured
+                termios.tcsetwinsize(slave, (30, 110))
+                dashboard = subprocess.Popen([binary, "--daemon", "--ascii", "--no-color",
+                                              "--data-dir", directory / "storage"],
+                                             stdin=slave, stdout=slave, stderr=slave,
+                                             start_new_session=True, env=dict(env, TERM="xterm-256color"))
+                try:
+                    captured = bytearray()
+                    deadline = time.monotonic() + 8
+                    while b"Proxy connected - apps must use proxy" not in captured or b"DAEMON" not in captured:
+                        if dashboard.poll() is not None or time.monotonic() > deadline or len(captured) > 1 << 20:
+                            raise RuntimeError("Managed dashboard did not display a verified connection")
+                        if select.select([master], [], [], .1)[0]:
+                            captured.extend(os.read(master, 16384))
+                    assert password.encode() not in captured
+                    if graceful:
+                        os.write(master, b"q")
+                        deadline = time.monotonic() + 5
+                        while b"keep the background connection" not in captured:
+                            if time.monotonic() > deadline:
+                                raise TimeoutError("Missing daemon exit choice")
+                            if select.select([master], [], [], .1)[0]:
+                                captured.extend(os.read(master, 16384))
+                        os.write(master, b"\r")
+                        assert dashboard.wait(timeout=5) == 0
+                finally:
+                    if dashboard.poll() is None:
+                        dashboard.kill()
+                    dashboard.wait(timeout=5)
+                assert dashboard.returncode == (0 if graceful else -signal.SIGKILL)
             finally:
-                dashboard.kill()
-                dashboard.wait(timeout=5)
-            assert dashboard.returncode == -signal.SIGKILL
-        finally:
-            os.close(slave)
-            os.close(master)
-        verify_paths(latest)
-        assert current_worker == worker()
-        print("PASS managed proxy and both HTTPS paths survived dashboard SIGKILL")
+                os.close(slave)
+                os.close(master)
+            verify_paths(latest)
+            assert current_worker == worker()
+            print("PASS managed proxy and both HTTPS paths survived dashboard", "exit" if graceful else "SIGKILL")
 
         # A pidfd distinguishes the original worker from any later PID reuse.
         fd = os.pidfd_open(current_worker)

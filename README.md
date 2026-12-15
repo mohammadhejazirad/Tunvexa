@@ -2,7 +2,7 @@
 
 **Connect. Route. Protect.** · [فارسی](README.fa.md)
 
-Tunvexa is an internal Go development build for an unprivileged foreground or daemon-managed proxy. The controller and a separate worker run without a desktop, container or system service. The current lab target is **Linux amd64**. The user installer is internal. Public release and production support remain blocked. The intended first public version is v1.0.0.
+Tunvexa is an internal Go development build for an unprivileged foreground or daemon-managed proxy. The controller and a separate worker run without a desktop, container or system service. The proxy lab covers **Linux amd64 and arm64**. Native tunnel tests are limited to Linux amd64. The user installer is internal. Public release and production support remain blocked. The intended first public version is v1.0.0.
 
 [Compatibility](docs/compatibility.md) · [Test evidence](docs/release-evidence.md) · [Security](docs/security-model.md) · [Size measurements](docs/size-report.md)
 
@@ -33,7 +33,7 @@ The build verifies its sibling `tunvexa-core`. Keep both files together on a fil
 4. Select a profile with **j/k** and press **Enter**. Supply an HTTPS endpoint you control that accepts HEAD and returns a 2xx response. Use no tokens in the URL. The client checks both proxy paths, then repeats the checks about every 30 seconds. Failure stops the session.
 5. Configure participating applications for SOCKS5 on 127.0.0.1:10808 or HTTP CONNECT on 127.0.0.1:10809. Press **c** to stop a session started in the dashboard. Quitting the dashboard ends its own foreground session.
 
-Only applications using the proxy are covered. Loopback listeners can be reached by other local users. Use a trusted single-user environment. There is no system-wide DNS, IPv6 or traffic protection. Some profiles use unencrypted upstream transports.
+GNOME users with an unconfigured desktop proxy can opt in to [temporary desktop settings](docs/cli.md#temporary-gnome-proxy) while a daemon session runs. Only applications using the proxy are covered. Loopback listeners can be reached by other local users. Use a trusted single-user environment. There is no system-wide DNS, IPv6 or traffic protection. Some profiles use unencrypted upstream transports.
 
 ## Headless use
 
@@ -65,6 +65,6 @@ Local listeners also accept `--mixed-port`, `--listen ::1` and `--auth-file`. Re
 
 ## Verification
 
-Run `make check`, `make integration`, `make stress`, `make audit`, `make scan`, `make measure` and `make cross`. The integration job uses Linux, Python 3, OpenSSL, a C compiler for Go race detection, and a [pinned test server built from source](docs/provenance.md#trojan-lab-peer). The stock sing-box 1.14.9 server intermittently failed Trojan HTTPUpgrade. The lab peer uses a corrected stream read. It contacts only loopback endpoints during the connection tests. Cross builds do not validate native runtime support.
+Run `make check`, `make integration`, `make stress`, `make audit`, `make scan`, `make measure` and `make cross`. The integration job uses Linux, Python 3, OpenSSL, a C compiler for Go race detection, and a [pinned test server built from source](docs/provenance.md#trojan-lab-peer). The [Trojan trials](docs/trojan-trials.json) include both the original sing-box 1.14.9 server and a diagnostic peer with a corrected stream read. It contacts only loopback endpoints during the connection tests. Cross builds do not validate native runtime support.
 
 The supplied assets are design references. The [terminal golden file](internal/ui/testdata/dashboard.txt) is generated from the actual ASCII renderer. The [test plan](docs/test-plan.md) lists outstanding gates, including installed tunnels, native platforms, recovery, signing and long-running tests. See [license review](docs/licenses.md) before considering distribution.
