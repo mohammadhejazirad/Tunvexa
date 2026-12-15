@@ -173,7 +173,7 @@ func (s Spec) supervise(ctx context.Context, retry bool, again <-chan struct{}, 
 		result := make(chan error, 1)
 		start := time.Now()
 		go func() {
-			result <- s.session(child, traffic, func(st State) {
+			result <- s.session(child, traffic, nil, func(st State) {
 				if st.Phase != "Failed" && st.Phase != "Disconnected" {
 					emit(st)
 				}

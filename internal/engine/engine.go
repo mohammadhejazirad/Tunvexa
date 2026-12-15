@@ -26,11 +26,12 @@ import (
 const Version = "1.14.9"
 
 var (
-	missing     = domain.Fail(domain.Dependency, "Core missing. Build the locked tunvexa-core executable and supply its absolute path with --core.")
-	untrusted   = domain.Fail(domain.Policy, "Core verification failed. Check the digest, owner and file permissions.")
-	unavailable = domain.Fail(domain.Unsupported, "Unsupported configuration. No validated core for this platform.")
-	lost        = domain.Fail(domain.Connection, "Proxy verification failed. Check the profile, TLS certificate and probe endpoint.")
-	stopped     = domain.Fail(domain.Connection, "The proxy engine exited unexpectedly.")
+	portUnavailable = domain.Fail(domain.Connection, "Loopback port unavailable. Choose different ports.")
+	missing         = domain.Fail(domain.Dependency, "Core missing. Build the locked tunvexa-core executable and supply its absolute path with --core.")
+	untrusted       = domain.Fail(domain.Policy, "Core verification failed. Check the digest, owner and file permissions.")
+	unavailable     = domain.Fail(domain.Unsupported, "Unsupported configuration. No validated core for this platform.")
+	lost            = domain.Fail(domain.Connection, "Proxy verification failed. Check the profile, TLS certificate and probe endpoint.")
+	stopped         = domain.Fail(domain.Connection, "The proxy engine exited unexpectedly.")
 )
 
 type Ports struct {
@@ -180,7 +181,7 @@ func (s Spec) collision() error {
 	for _, port := range []int{s.Ports.SOCKS, s.Ports.HTTP} {
 		l, e := net.ListenTCP("tcp", &net.TCPAddr{IP: net.ParseIP(s.Ports.Host()), Port: port})
 		if e != nil {
-			return domain.Fail(domain.Connection, "Loopback port unavailable. Choose different ports.")
+			return portUnavailable
 		}
 		l.Close()
 	}
@@ -209,12 +210,12 @@ func (s Spec) Run(parent context.Context, emit func(State)) (err error) {
 		return e
 	}
 	defer closeControl()
-	return s.session(parent, &traffic, func(st State) { current.Store(st); emit(st) })
+	return s.session(parent, &traffic, nil, func(st State) { current.Store(st); emit(st) })
 }
 
 // session owns one worker attempt. Its caller owns the workspace lock and IPC
 // endpoint, which must remain live during a supervised restart.
-func (s Spec) session(parent context.Context, traffic *atomic.Pointer[Traffic], emit func(State)) (err error) {
+func (s Spec) session(parent context.Context, traffic *atomic.Pointer[Traffic], reserved *net.TCPListener, emit func(State)) (err error) {
 	state := State{Phase: "Validating", Xray: s.xray(), ID: s.ID, Ports: s.Ports}
 	traffic.Store(nil)
 	change := func(phase string) {
@@ -244,8 +245,10 @@ func (s Spec) session(parent context.Context, traffic *atomic.Pointer[Traffic], 
 		return e
 	}
 	change("Preparing")
-	if e = s.collision(); e != nil {
-		return e
+	if reserved == nil {
+		if e = s.collision(); e != nil {
+			return e
+		}
 	}
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
@@ -259,6 +262,9 @@ func (s Spec) session(parent context.Context, traffic *atomic.Pointer[Traffic], 
 		}
 	}
 	change("Connecting")
+	if reserved != nil && reserved.Close() != nil {
+		return portUnavailable
+	}
 	if e = cmd.Start(); e != nil {
 		return domain.Fail(domain.Connection, "Cannot start the verified proxy engine.")
 	}
