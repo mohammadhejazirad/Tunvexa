@@ -2,6 +2,9 @@
 
 Host Linux 7.0.0-48-generic x86_64. Worker SHA-256 `51d00ec5d5e078fbb57e1bf59d69b5d8d8417b20bb9df0e7bf3ec642179f5365`.
 
+Peer SHA-256 `916428eb40cb11f5eec2b04ae8e0922c8286a80fb8f6dc3590750e3f1073dc03`.
+The default lab peer includes a [Trojan stream-read fix](provenance.md#trojan-lab-peer). Stock 1.14.9 HTTPUpgrade was intermittent.
+
 Generated from Go test events by `make matrix`. For scope and limitations see [the protocol notes](protocol-matrix.md).
 
 | Outbound | Subtest | HTTPS to IPv4 | UDP over IPv4 | HTTPS to IPv6 | 32 KiB echo on both paths | Relaunch and repeat |

@@ -19,7 +19,7 @@ import termios
 import threading
 import time
 
-EXPECTED = "3ff581e904df6c36f2fa55669fb0fe48a8c8f19f3e88e926081bd6e944f8fa8e"
+EXPECTED = "916428eb40cb11f5eec2b04ae8e0922c8286a80fb8f6dc3590750e3f1073dc03"
 HOST = "127.0.0.1"
 body = secrets.token_bytes(32768)
 large = secrets.token_bytes(2 ** 20)

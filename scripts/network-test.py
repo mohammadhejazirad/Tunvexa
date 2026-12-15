@@ -833,7 +833,7 @@ if __name__ == "__main__":
     else:
         out = Path(sys.argv[1]).absolute()
         assert os.geteuid() and not os.environ.get("TVX_LAB_DIR")
-        assert hashlib.sha256((out / "lab-server").read_bytes()).hexdigest() == "3ff581e904df6c36f2fa55669fb0fe48a8c8f19f3e88e926081bd6e944f8fa8e"
+        assert hashlib.sha256((out / "lab-server").read_bytes()).hexdigest() == "916428eb40cb11f5eec2b04ae8e0922c8286a80fb8f6dc3590750e3f1073dc03"
         check(out / "tunvexa", "engines", "verify")
         with tempfile.TemporaryDirectory() as root:
             env = dict(os.environ, TVX_LAB_DIR=root, TVX_OUTSIDE=os.readlink(NS),

@@ -65,3 +65,11 @@ On 2026-12-15 the [Alpine v3.25 main x86_64 repository](https://dl-cdn.alpinelin
 | openrc-user-0.64.3-r1.apk | `66307a4b3f0a9057b9e8c25e406a8e4fb07922a7e09fa98cd05cce306f1641ef` |
 
 The signed openrc-doc-0.64.3-r1.apk, SHA-256 `6da91ddb07398dca85e2a149531c6ff537e1e55977f1a4aa3d9d2240cd28a9b6`, supplied the OpenRC user guide for review. The APK index declares BSD-2-Clause and aports commit `d67735c2209c102fc1c6b0695f6f35b3646a6fbf` for the OpenRC packages. The Tunvexa script uses the documented user service interface. No upstream shell implementation is bundled.
+
+## Trojan lab peer
+
+The proxy interoperability test against the unmodified [sing-box 1.14.9 Trojan service](https://github.com/SagerNet/sing-box/blob/45705f2fd5aaece9b64ee55802b5ec04e658c6a0/transport/trojan/service.go#L63-L70) produced 349 passes and one failed reconnect in 350 full trials. The failed transfer returned EOF and the server emitted its short-header diagnostic in that same trial. A single stream read can return fewer bytes than requested. The exact point of fragmentation was not captured.
+
+For controlled comparison, [lab-peer.py](../tools/core/lab-peer.py) verifies the Go modules and pins the exact source SHA-256 `6ffe5d2408d4b391b2e625de0777debecbd02c1a01c1b079f46c18fcac114edf`. It copies the GPL-3.0-or-later module into a temporary build workspace, imports io and changes the single header read in transport/trojan/service.go to io.ReadFull. This still requires all 56 bytes and the original authentication checks. Only the disposable reference peer carries this change. Its version is 1.14.9-lab and its SHA-256 is `916428eb40cb11f5eec2b04ae8e0922c8286a80fb8f6dc3590750e3f1073dc03`. The lab has no fallback server. This change is unsuitable for general inbound deployment without a separate review of timeouts and fallback behavior.
+
+Use `make trojan-stock` to repeat the test with the original peer (`3ff581e904df6c36f2fa55669fb0fe48a8c8f19f3e88e926081bd6e944f8fa8e`) and `make trojan-repeat TROJAN_RUNS=500` to exercise the corrected peer. Both commands return failure on any missed transfer. Neither peer is distributed. The local worker and module cache are unchanged.

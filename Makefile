@@ -177,3 +177,13 @@ osv: cross
 	curl --proto '=https' --fail --show-error --silent --max-time 180 --max-filesize 67108864 \
 		-o "$(abspath $(OUT))/osv/Go.zip" https://osv-vulnerabilities.storage.googleapis.com/Go/all.zip
 	python3 scripts/osv-inventory.py "$(abspath $(OUT))/osv/osv-scanner" "$(abspath $(OUT))/osv/Go.zip" "$(abspath $(OUT))/cross/"*/sbom.cdx.json docs/sbom-xray.cdx.json
+
+.PHONY: trojan-stock trojan-repeat
+TROJAN_RUNS ?= 350
+trojan-stock: build
+	TVX_STOCK_PEER=1 sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)-stock"
+	TVX_STOCK_PEER=1 TUNVEXA_TEST_SERVER="$(TUNVEXA_TEST_SERVER)-stock" go test -v -timeout 15m -count=$(TROJAN_RUNS) -run '^TestTLSLab$$/^trojan-httpupgrade$$' ./internal/engine
+
+trojan-repeat: build
+	sh tools/core/lab.sh "$(TUNVEXA_TEST_SERVER)"
+	go test -v -timeout 15m -count=$(TROJAN_RUNS) -run '^TestTLSLab$$/^trojan-httpupgrade$$' ./internal/engine

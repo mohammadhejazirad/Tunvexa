@@ -2,6 +2,8 @@
 
 2026-12-15 · Ubuntu 26.04.1 amd64 · Linux 7.0.0-48-generic. Results are limited to controlled local servers. Tunnel PASS means the adapter and packet path worked in an isolated lab. **The installed host tunnel is blocked for every row.** There is no CLI or dashboard command that applies the development tunnel to the host.
 
+Trojan TLS HTTPUpgrade with the stock sing-box 1.14.9 server is **intermittent**. One of 350 repeat trials failed during reconnect. The [corrected test peer](provenance.md#trojan-lab-peer) passed 500 of 500 complete trials with the same unmodified client. The results below use the corrected peer for this combination. Release remains blocked for the stock pairing.
+
 ## Linux amd64
 
 | Protocol | Engine | Proxy | Tunnel lab | Scope |
