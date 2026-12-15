@@ -10,6 +10,7 @@ import (
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -74,6 +75,10 @@ func isolated(t *testing.T) string {
 func TestNamespaceGuard(t *testing.T) {
 	dir := isolated(t)
 	mode := os.Getenv("TVX_TRIAL")
+	if n, ok := strings.CutPrefix(mode, "checkpoint-"); ok {
+		crashAtCheckpoint(t, dir, n)
+		return
+	}
 	if mode == "reject-journal" {
 		if !errors.Is(Recover(dir), conflict) {
 			t.Fatal("untrusted journal accepted")

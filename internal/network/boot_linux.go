@@ -29,7 +29,7 @@ func loadLease(dir string) (*lease, error) {
 		return nil, conflict
 	}
 	canonical, err := json.Marshal(l)
-	if err != nil || !bytes.Equal(canonical, b) {
+	if err != nil || !bytes.Equal(canonical, b) || !l.authentic(dir) {
 		return nil, conflict
 	}
 	return &l, nil
@@ -42,7 +42,7 @@ var networkNamespace = regexp.MustCompile(`^net:\[[1-9][0-9]{0,19}\]$`)
 // Only fully recorded installations are eligible for automatic retirement.
 // An interrupted write or a foreign journal still requires operator review.
 func (l *lease) complete() bool {
-	if !bootID.MatchString(l.Boot) || l.Owner != os.Geteuid() || !generation.MatchString(l.Generation) || !l.Policy.valid() {
+	if l.Retiring || !bootID.MatchString(l.Boot) || l.Owner != os.Geteuid() || !generation.MatchString(l.Generation) || !l.Policy.valid() {
 		return false
 	}
 	if !networkNamespace.MatchString(l.Namespace) || !json.Valid(l.Before.Firewall) ||

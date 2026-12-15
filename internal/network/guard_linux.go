@@ -47,6 +47,8 @@ type Snapshot struct {
 }
 
 type lease struct {
+	MAC                         string `json:",omitempty"`
+	Retiring                    bool   `json:",omitempty"`
 	Namespace, Generation, Boot string
 	Owner                       int
 	Managed                     Management
@@ -321,6 +323,11 @@ func (l *lease) digest() (string, error) {
 	return fmt.Sprintf("%x", sha256.Sum256(b)), nil
 }
 func (l *lease) save(dir string) error {
+	mac, e := l.journalMAC(dir, true)
+	if e != nil {
+		return e
+	}
+	l.MAC = mac
 	data, e := json.Marshal(l)
 	if e != nil || len(data) > 16<<20 {
 		return unsafeNetwork
@@ -430,7 +437,7 @@ func addressDigest() (string, error) {
 	return fmt.Sprintf("%x", sha256.Sum256(b)), nil
 }
 
-func (l *lease) apply(dir string) error {
+func (l *lease) apply(checkpoint func() error) error {
 	for _, args := range [][]string{
 		{"addr", "add", profiles.Tunnel4, "dev", profiles.Device},
 		{"-6", "addr", "add", profiles.Tunnel6, "dev", profiles.Device, "nodad"},
@@ -465,7 +472,7 @@ func (l *lease) apply(dir string) error {
 				return e
 			}
 			l.FirewallDigest = digest
-			if e = l.save(dir); e != nil {
+			if e = checkpoint(); e != nil {
 				return e
 			}
 		}
@@ -478,7 +485,7 @@ func (l *lease) apply(dir string) error {
 		}
 		r.Readback = data
 		l.Rules = append(l.Rules, r)
-		if e = l.save(dir); e != nil {
+		if e = checkpoint(); e != nil {
 			return e
 		}
 	}
@@ -521,7 +528,7 @@ func (l *lease) verify() error {
 
 // Kernel routes and addresses share the lifetime of the nonpersistent TUN.
 // Delete exact policy rules in reverse order. Release the firewall last.
-func (l *lease) rollback(dir string) error {
+func (l *lease) releaseNetwork(dir string) error {
 	boot, err := os.ReadFile("/proc/sys/kernel/random/boot_id")
 	if err != nil || string(boot) != l.Boot || os.Geteuid() != l.Owner || !l.Managed.Local.IsValid() || !l.Managed.Remote.IsValid() {
 		return conflict
@@ -538,18 +545,22 @@ func (l *lease) rollback(dir string) error {
 			return conflict
 		}
 	}
-	if l.FirewallDigest == "" {
-		b, e := tool(nft, "", "-j", "list", "tables")
-		if e != nil || bytes.Contains(b, []byte(l.Generation)) {
+	tables, e := tool(nft, "", "-j", "list", "tables")
+	if e != nil {
+		return conflict
+	}
+	present := bytes.Contains(tables, []byte(l.Generation))
+	if present {
+		if digest, e := l.digest(); e != nil || digest != l.FirewallDigest {
 			return conflict
 		}
-	} else if digest, e := l.digest(); e != nil || digest != l.FirewallDigest {
+	} else if l.FirewallDigest != "" && !l.Retiring {
 		return conflict
 	}
 	// Check all ownership claims before removing even the first rule.
 	for i, record := range l.Rules {
 		b, e := expected[i].read()
-		if e != nil || len(record.Readback) == 0 || len(b) > 0 && !bytes.Equal(b, record.Readback) {
+		if e != nil || len(record.Readback) == 0 || len(b) > 0 && (l.Retiring || !bytes.Equal(b, record.Readback)) {
 			return conflict
 		}
 	}
@@ -566,7 +577,20 @@ func (l *lease) rollback(dir string) error {
 			return conflict
 		}
 	}
-	if l.FirewallDigest != "" {
+	if present {
+		// A crash after removing the firewall must be distinguishable from
+		// losing an active guard. Only record retirement with no rules left.
+		for _, r := range expected {
+			if data, err := r.read(); err != nil || len(data) > 0 {
+				return conflict
+			}
+		}
+		if !l.Retiring {
+			l.Retiring = true
+			if err := l.save(dir); err != nil {
+				return err
+			}
+		}
 		digest, e := l.digest()
 		if e != nil || digest != l.FirewallDigest {
 			return conflict
@@ -574,6 +598,13 @@ func (l *lease) rollback(dir string) error {
 		if _, e = tool(nft, "", "delete", "table", "inet", l.Generation); e != nil {
 			return conflict
 		}
+	}
+	return nil
+}
+
+func (l *lease) rollback(dir string) error {
+	if e := l.releaseNetwork(dir); e != nil {
+		return e
 	}
 	if e := os.Remove(filepath.Join(dir, journal)); e != nil {
 		return e
@@ -636,7 +667,7 @@ func Watch(dir string, p Policy, control *net.UnixConn) (err error) {
 		return fmt.Errorf("TUN: %w", e)
 	}
 	defer tun.Close()
-	if e = l.apply(dir); e != nil {
+	if e = l.apply(func() error { return l.save(dir) }); e != nil {
 		return fmt.Errorf("apply: %w", e)
 	}
 	if _, _, e = control.WriteMsgUnix([]byte{1}, unix.UnixRights(int(tun.Fd())), nil); e != nil {

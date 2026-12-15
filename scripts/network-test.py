@@ -646,6 +646,28 @@ def run(out, root, children):
     if os.environ.get("TVX_WG"):
         wireguard(out, ns, root)
     before = snapshot()
+    if not boot_case:
+        for checkpoint in range(7):
+            with socket.socket(socket.AF_UNIX) as ctl:
+                assert guard("checkpoint-" + str(checkpoint), ctl).wait(timeout=10) == -signal.SIGKILL
+                journal = root / "network.json"
+                valid = journal.read_bytes()
+                lease_data = json.loads(valid)
+                assert bool(lease_data.get("Retiring")) == (checkpoint == 6)
+                assert len(lease_data["MAC"]) == 64 and (root / "network.key").stat().st_mode & 0o777 == 0o600
+                changed = valid.replace(b'"MTU":1400', b'"MTU":1401')
+                assert changed != valid
+                live = snapshot()
+                journal.write_bytes(changed)
+                assert guard("reject-journal", ctl).wait(timeout=10) == 0
+                assert snapshot() == live and journal.read_bytes() == changed
+                journal.write_bytes(valid)
+                assert guard("recover", ctl).wait(timeout=10) == 0
+                assert guard("recover", ctl).wait(timeout=10) == 0
+                assert snapshot() == before and not journal.exists()
+                heartbeat(session)
+                stop(ssh())
+            print("PASS signed journal, tamper refusal, SSH and repeat recovery after SIGKILL at checkpoint", checkpoint, flush=True)
     if boot_case == "recover":
         journal = durable / "network.json"
         previous = journal.read_bytes()
