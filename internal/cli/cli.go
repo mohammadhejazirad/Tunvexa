@@ -20,6 +20,7 @@ import (
 	"tunvexa/internal/app"
 	"tunvexa/internal/domain"
 	"tunvexa/internal/engine"
+	"tunvexa/internal/network"
 	"tunvexa/internal/profiles"
 	"tunvexa/internal/storage"
 	"tunvexa/internal/ui"
@@ -49,6 +50,7 @@ tunvexa [options] [command]
   subs remove ID --yes
   run --profile ID --mode proxy --probe HTTPS_URL
   connect ID --mode proxy [--dry-run] [--probe HTTPS_URL]
+  routing show | connect ID --mode tunnel --dry-run
   daemon run | service status
   connect --profile ID --daemon --probe HTTPS_URL [--auto-reconnect]
   status [--watch] | disconnect | reconnect
@@ -336,6 +338,8 @@ func Main(ctx context.Context, args []string) int {
 			report.Check = &check
 		}
 		return o.output(report, nil)
+	case "routing show":
+		return o.output(network.Preview())
 	case "engines verify":
 		return o.output("Verified sing-box "+engine.Version, engine.Verify(o.Core))
 	case "proxy env":
@@ -379,6 +383,23 @@ func Main(ctx context.Context, args []string) int {
 			id = words[1]
 		} else if id == "" {
 			return o.output(nil, invalid)
+		}
+		if o.flags["mode"] == "tunnel" && o.has("dry-run") {
+			if e := o.unlock(); e != nil {
+				return o.output(nil, e)
+			}
+			out, e := o.Store.Resolve(id)
+			if e != nil {
+				return o.output(nil, e)
+			}
+			p, e := network.Preview()
+			if e != nil {
+				return o.output(nil, e)
+			}
+			if _, e := (profiles.Request{MTU: 1400, Out: out}).Configuration(); e != nil {
+				p.Blockers = append(p.Blockers, "The tunnel adapter requires an IP endpoint and UDP capability.")
+			}
+			return o.output(p, nil)
 		}
 		if o.has("mode") && o.flags["mode"] != "proxy" {
 			return o.output(nil, domain.Fail(domain.Unsupported, "Unsupported configuration. Tunnel Mode requires a validated network service. No changes were made."))

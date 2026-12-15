@@ -1,0 +1,328 @@
+"""Destructive kernel tests confined to two fresh, unprivileged Linux namespaces."""
+import array
+import hashlib
+import http.server
+import json
+import os
+from pathlib import Path
+import secrets
+import select
+import signal
+import socket
+import ssl
+import subprocess as sp
+import sys
+import tempfile
+import threading
+import time
+import uuid
+
+HERE = Path(__file__).resolve()
+NS = "/proc/self/ns/net"
+CLIENT, PEER = "192.0.2.1", "192.0.2.2"
+A, AAAA, DNS = "198.18.1.10", "2001:db8:1::10", "198.18.0.53"
+
+
+def check(*args, **kw):
+    return sp.check_output(args, timeout=8, **kw)
+
+
+def until(test):
+    for _ in range(120):
+        result = test()
+        if result:
+            return result
+        time.sleep(.05)
+    raise RuntimeError("Readiness timeout")
+
+
+def serve(root):
+    class Handler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write((root / "body").read_bytes())
+
+        def log_message(self, *args):
+            pass
+
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ctx.load_cert_chain(root / "cert", root / "key")
+    for address, family in ((A, socket.AF_INET), (AAAA, socket.AF_INET6)):
+        class TCP(http.server.ThreadingHTTPServer):
+            address_family = family
+        server = TCP((address, 18443), Handler)
+        server.socket = ctx.wrap_socket(server.socket, server_side=True)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    def echo(family, addr, port):
+        with socket.socket(family, socket.SOCK_DGRAM) as sock:
+            sock.bind((addr, port))
+            while True:
+                data, peer = sock.recvfrom(2000)
+                if port == 53:
+                    if data[12:] != b"\x05probe\x04test\0\0\x01\0\x01":
+                        continue
+                    data = data[:2] + bytes.fromhex("81800001000100000000") + data[12:]
+                    data += bytes.fromhex("c00c000100010000000a0004") + socket.inet_aton(A)
+                sock.sendto(data, peer)
+    for args in [(socket.AF_INET, DNS, 53), (socket.AF_INET, A, 13000),
+                 (socket.AF_INET6, AAAA, 13000), (socket.AF_INET, PEER, 13000)]:
+        threading.Thread(target=echo, args=args, daemon=True).start()
+    (root / "ready").touch()
+    signal.pause()
+
+
+def datagram(host, port):
+    family = socket.AF_INET6 if ":" in host else socket.AF_INET
+    payload = secrets.token_bytes(128)
+    if port == 53:
+        payload = secrets.token_bytes(2) + bytes.fromhex("01000001000000000000")
+        payload += b"\x05probe\x04test\0\0\x01\0\x01"
+    with socket.socket(family, socket.SOCK_DGRAM) as sock:
+        sock.settimeout(.75)
+        sock.sendto(payload, (host, port))
+        answer = sock.recv(2048)
+        if port == 53:
+            assert answer[:2] == payload[:2] and answer[-4:] == socket.inet_aton(A)
+        else:
+            assert answer == payload
+
+
+def verify(root):
+    ctx = ssl.create_default_context(cafile=str(root / "cert"))
+    for host in (A, AAAA):
+        with socket.create_connection((host, 18443), timeout=4) as raw:
+            with ctx.wrap_socket(raw, server_hostname=host) as stream:
+                stream.sendall(b"GET / HTTP/1.0\r\nHost: probe.test\r\n\r\n")
+                data = stream.makefile("rb").read()
+                assert data.split(b"\r\n\r\n", 1)[1] == (root / "body").read_bytes()
+        with socket.socket(socket.AF_INET if host == A else socket.AF_INET6, socket.SOCK_DGRAM) as s:
+            s.settimeout(3)
+            payload = secrets.token_bytes(1024)
+            s.sendto(payload, (host, 13000))
+            assert s.recv(2048) == payload
+    with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+        s.settimeout(3)
+        query = secrets.token_bytes(2) + bytes.fromhex("01000001000000000000")
+        query += b"\x05probe\x04test\0\0\x01\0\x01"
+        s.sendto(query, (DNS, 53))
+        answer = s.recv(512)
+        assert answer[:2] == query[:2] and answer[-4:] == socket.inet_aton(A)
+
+
+def stop(p):
+    if p.poll() is None:
+        p.terminate()
+        try:
+            p.wait(timeout=2)
+        except sp.TimeoutExpired:
+            p.kill()
+            p.wait()
+
+
+def run(out, root, children):
+    assert os.geteuid() and os.readlink(NS) != os.environ["TVX_OUTSIDE"]
+    assert os.readlink("/proc/self/ns/mnt") != os.environ["TVX_MOUNT"]
+    assert socket.if_nameindex() == [(1, "lo")]
+    os.chdir(root)
+    os.umask(0o077)
+
+    def start(*args, **kw):
+        child = sp.Popen(args, **kw)
+        children.append(child)
+        return child
+
+    def ip(*args):
+        return check("/usr/bin/ip", *args)
+
+    def nft(*args):
+        return check("/usr/sbin/nft", *args)
+
+    (root / "resolv").write_text("nameserver " + DNS + "\n")
+    check("mount", "--bind", root / "resolv", "/etc/resolv.conf")
+    ip("link", "set", "lo", "up")
+    host = start("unshare", "--net", "sleep", "180")
+    until(lambda: os.readlink(f"/proc/{host.pid}/ns/net") != os.readlink(NS))
+    ns = ["nsenter", "-t", str(host.pid), "-n"]
+    ip("link", "add", "tvxlab", "type", "veth", "peer", "name", "server")
+    ip("link", "set", "server", "netns", str(host.pid))
+    ip("addr", "add", CLIENT + "/24", "dev", "tvxlab")
+    ip("link", "set", "tvxlab", "up")
+    ip("route", "add", "default", "via", PEER)
+    for dev in ("lo", "server"):
+        check(*ns, "ip", "link", "set", dev, "up")
+    check(*ns, "ip", "addr", "add", PEER + "/24", "dev", "server")
+    for addr in [A + "/32", DNS + "/32", AAAA + "/128"]:
+        check(*ns, "ip", "addr", "add", addr, "dev", "lo")
+    ip("-6", "addr", "add", "2001:db8:2::1/64", "dev", "tvxlab", "nodad")
+    check(*ns, "ip", "-6", "addr", "add", "2001:db8:2::2/64", "dev", "server", "nodad")
+    ip("-6", "route", "add", "default", "via", "2001:db8:2::2", "dev", "tvxlab")
+    nft("add", "table", "inet", "unrelated")
+    check("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", root / "identity")
+    check("openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048", "-subj", "/CN=probe.test",
+          "-addext", f"subjectAltName=IP:{A},IP:{AAAA}", "-days", "1",
+          "-keyout", "key", "-out", "cert", stderr=sp.DEVNULL)
+    (root / "body").write_bytes(secrets.token_bytes(32768))
+    start(*ns, sys.executable, HERE, "serve", root)
+    until(lambda: (root / "ready").exists())
+    start(out / "network.test", "-test.run=^TestNamespaceSSH$")
+    until(lambda: (root / "known_hosts").exists())
+
+    def heartbeat(c):
+        assert c.poll() is None
+        msg = secrets.token_hex(8).encode() + b"\n"
+        c.stdin.write(msg)
+        c.stdin.flush()
+        assert select.select([c.stdout], [], [], 4)[0] and c.stdout.readline() == msg
+
+    def ssh():
+        proc = start(*ns, "ssh", "-F", "/dev/null", "-T", "-i", root / "identity",
+                     "-o", "BatchMode=yes", "-o", "IdentitiesOnly=yes", "-o", "StrictHostKeyChecking=yes",
+                     "-o", f"UserKnownHostsFile={root}/known_hosts", "-p", "43210", "lab@" + CLIENT, "verify",
+                     stdin=sp.PIPE, stdout=sp.PIPE)
+        heartbeat(proc)
+        return proc
+
+    session = ssh()
+    remote = check("ss", "-Htn", "state", "established").decode().split()[-1]
+    assert remote.startswith(PEER + ":")
+    os.environ["SSH_CONNECTION"] = f"{PEER} {remote.split(':')[1]} {CLIENT} 43210"
+    report = json.loads(check(out / "tunvexa", "routing", "show", "--json"))["data"]
+    assert report["management_port"] == 43210 and report["management_interface"] == "tvxlab"
+    assert CLIENT not in str(report) and PEER not in str(report)
+    print("PASS live SSH tuple and route discovery on TCP 43210", flush=True)
+    identity = str(uuid.uuid4())
+    config = {"inbounds": [{"type": "vless", "listen": PEER, "listen_port": 14443,
+                            "users": [{"uuid": identity}]}], "outbounds": [{"type": "direct"}]}
+    config["inbounds"].append({"type": "vmess", "listen": PEER, "listen_port": 14444,
+                               "users": [{"uuid": identity}]})
+    peer = start(*ns, out / "lab-server", "run", "-c", "stdin", stdin=sp.PIPE,
+                 stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+    peer.stdin.write(json.dumps(config).encode())
+    peer.stdin.close()
+    until(lambda: b":14443" in check(*ns, "ss", "-Hltn"))
+
+    def snapshot():
+        return (ip("-j", "-4", "rule"), ip("-j", "-6", "rule"), ip("-j", "route", "show", "table", "main"),
+                nft("-j", "list", "ruleset"), Path("/etc/resolv.conf").read_bytes())
+
+    def guard(mode, channel):
+        env = dict(os.environ, TVX_TRIAL=mode, TVX_FD=str(channel.fileno()))
+        return start(out / "network.test", "-test.run=^TestNamespaceGuard$", env=env,
+                     pass_fds=(channel.fileno(),))
+
+    probes = [(A, 13000), (DNS, 53), (AAAA, 13000)]
+    for dest in probes:
+        datagram(*dest)
+    before = snapshot()
+    for trial in ["full", "split", "timeout", "eof", "gateway", "recover-kill", "conflict"]:
+        ctl, control = socket.socketpair(socket.AF_UNIX, socket.SOCK_SEQPACKET)
+        with ctl, control:
+            ctl.settimeout(10)
+            lease = guard(trial, control)
+            control.close()
+            msg, ancillary, _, _ = ctl.recvmsg(1, socket.CMSG_SPACE(4))
+            assert msg == b"\x01" and ancillary, (trial, lease.poll())
+            fd = array.array("i", ancillary[0][2])[0]
+            assert ip("-j", "route", "get", DNS).find(b"tvx0") >= 0
+            assert ip("-j", "-6", "route", "get", AAAA).find(b"tvx0") >= 0
+            assert (b"tvx0" in ip("-j", "route", "get", "203.0.113.8")) == (trial != "split")
+            heartbeat(session)
+            stop(ssh())
+            if trial == "split":
+                datagram(PEER, 13000)
+            if trial in ("full", "split"):
+                # The worker inherits the opened TUN as descriptor 4.
+                core = start("setpriv", "--ambient-caps=-all", "--inh-caps=-all", "--no-new-privs",
+                             sys.executable, HERE, "worker", str(fd), out / "tunvexa-core", stdin=sp.PIPE,
+                             stdout=sp.PIPE, pass_fds=(fd,))
+                request = {"MTU": 1400, "Out": {"type": "vless", "server": PEER,
+                            "server_port": 14443, "uuid": identity}}
+                if trial == "split":
+                    request["Out"].update(type="vmess", server_port=14444, security="auto")
+                core.stdin.write(json.dumps(request).encode())
+                core.stdin.close()
+                assert select.select([core.stdout], [], [], 5)[0] and len(core.stdout.read(16)) == 16, core.poll()
+                assert "CapEff:\t0000000000000000" in Path(f"/proc/{core.pid}/status").read_text()
+                verify(root)
+                heartbeat(session)
+                ctl.send(b"C")
+                assert ctl.recv(1) == b"V"
+                core.kill()
+                core.wait(timeout=4)
+                # A direct path to the origin and resolver exists in main.
+                # Remove the TUN routes to exercise the firewall independently.
+                ip("-4", "route", "flush", "table", "50721", "dev", "tvx0")
+                ip("-6", "route", "flush", "table", "50721", "dev", "tvx0")
+                for dest in probes:
+                    try:
+                        datagram(*dest)
+                    except (TimeoutError, PermissionError):
+                        continue
+                    raise AssertionError("direct UDP or DNS leak")
+                heartbeat(session)
+                ctl.send(b"D")
+            elif trial == "gateway":
+                ip("route", "add", PEER + "/32", "dev", "lo")
+                ctl.send(b"C")
+            elif trial == "eof":
+                ctl.close()
+            elif trial == "recover-kill":
+                lease.kill()
+            elif trial == "conflict":
+                table = json.loads((root / "network.json").read_text())["Generation"]
+                nft("add", "chain", "inet", table, "unrelated")
+                ctl.send(b"D")
+            os.close(fd)
+            if trial == "recover-kill":
+                assert lease.wait(timeout=8) == -signal.SIGKILL
+                assert guard("recover", ctl).wait(timeout=8) == 0
+                assert guard("recover", ctl).wait(timeout=8) == 0
+            else:
+                assert lease.wait(timeout=10) == 0
+            if trial == "gateway":
+                ip("route", "del", PEER + "/32", "dev", "lo")
+            if trial == "conflict":
+                assert b"unrelated" in nft("list", "chain", "inet", table, "unrelated")
+                assert (root / "network.json").exists()
+                # This is an intentional conflict. Preserve the journal and
+                # assert that the watchdog left the entire policy untouched.
+                assert b"50721" in ip("-j", "-4", "rule")
+                print("PASS foreign chain detected, journal and policy retained", flush=True)
+                break
+            else:
+                assert not (root / "network.json").exists()
+            assert snapshot() == before and b"tvx0" not in ip("-j", "link", "show")
+            heartbeat(session)
+            for dest in probes:
+                datagram(*dest)
+            print("PASS", trial, "existing and new SSH sessions, restoration checked", flush=True)
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "worker":
+        os.dup2(int(sys.argv[2]), 4)
+        if int(sys.argv[2]) != 4:
+            os.close(int(sys.argv[2]))
+        os.execv(sys.argv[3], [sys.argv[3], "run", "-c", "stdin"])
+    elif sys.argv[1] == "serve":
+        serve(Path(sys.argv[2]))
+    elif sys.argv[1] == "isolated":
+        children = []
+        try:
+            run(Path(sys.argv[2]), Path(os.environ["TVX_LAB_DIR"]), children)
+        finally:
+            for proc in reversed(children):
+                stop(proc)
+    else:
+        out = Path(sys.argv[1]).absolute()
+        assert os.geteuid() and not os.environ.get("TVX_LAB_DIR")
+        assert hashlib.sha256((out / "lab-server").read_bytes()).hexdigest() == "3ff581e904df6c36f2fa55669fb0fe48a8c8f19f3e88e926081bd6e944f8fa8e"
+        check(out / "tunvexa", "engines", "verify")
+        with tempfile.TemporaryDirectory() as root:
+            env = dict(os.environ, TVX_LAB_DIR=root, TVX_OUTSIDE=os.readlink(NS),
+                       TVX_MOUNT=os.readlink("/proc/self/ns/mnt"))
+            sp.run(["unshare", "--map-current-user", "--keep-caps", "--net", "--mount",
+                    "--propagation", "private", sys.executable, HERE, "isolated", out],
+                   env=env, check=True, timeout=120)

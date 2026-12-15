@@ -22,7 +22,7 @@ func (o *options) validate() error {
 		"profiles export": "file encrypted yes", "profiles edit": "file stdin format yes", "profiles favorite": "",
 		"profiles rename": "name", "profiles delete": "yes", "profiles test": "probe auth-file",
 		"subs list": "", "subs add": "name stdin direct via-proxy allow-private yes interval timeout group format", "subs show": "", "subs refresh": "direct via-proxy dry-run", "subs watch": "direct via-proxy", "subs remove": "yes",
-		"run": "profile mode probe dry-run auth-file", "daemon run": "", "reconnect": "", "service status": "", "connect": "profile mode probe dry-run daemon auto-reconnect auth-file", "proxy env": "shell", "status": "watch", "disconnect": "",
+		"run": "profile mode probe dry-run auth-file", "routing show": "", "daemon run": "", "reconnect": "", "service status": "", "connect": "profile mode probe dry-run daemon auto-reconnect auth-file", "proxy env": "shell", "status": "watch", "disconnect": "",
 	}
 	if command == "connect" && (o.has("profile") == (len(o.words) == 2) || o.has("auto-reconnect") && !o.has("daemon") || o.has("daemon") && (o.has("dry-run") || o.has("core") || o.flags["mode"] == "tunnel")) {
 		return invalid

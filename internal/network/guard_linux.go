@@ -1,0 +1,525 @@
+package network
+
+import (
+	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"time"
+
+	"golang.org/x/sys/unix"
+	"tunvexa/internal/profiles"
+	"tunvexa/internal/storage"
+)
+
+// The watchdog owns the network from before the first change until cleanup.
+// Its only control channel is an inherited private Unix socket. The caller
+// receives a TUN descriptor, never a reusable network capability.
+type Policy struct {
+	Endpoint     netip.AddrPort
+	MTU          int
+	Include      []netip.Prefix
+	Confirmation time.Duration
+}
+
+const (
+	table    = "50721"
+	protocol = "197"
+	journal  = "network.json"
+)
+
+type Snapshot struct {
+	Routes, Firewall, DNS []byte
+	Rules                 [2][]byte
+}
+
+type lease struct {
+	Namespace, Generation      string
+	Managed                    Management
+	ManagementRoute, PeerRoute route
+	Policy                     Policy
+	Before                     Snapshot
+	Resolvers                  []netip.Addr
+	FirewallDigest             string
+	RouteDigest                string
+	Rules                      []rule
+}
+type rule struct {
+	Family    string
+	Priority  int
+	Selectors []string
+	Table     string
+	Readback  []byte
+}
+
+var generation = regexp.MustCompile(`^tvx_[0-9a-f]{24}$`)
+
+func readRules(f string) ([]byte, error) { return tool(ip, "", "-j", f, "rule", "show") }
+func snapshot() (Snapshot, []netip.Addr, error) {
+	var s Snapshot
+	var e error
+	s.Routes, e = tool(ip, "", "-j", "route", "show", "table", "all")
+	if e != nil {
+		return s, nil, e
+	}
+	s.Firewall, e = tool(nft, "", "-j", "-a", "list", "ruleset")
+	if e != nil {
+		return s, nil, e
+	}
+	for i, f := range []string{"-4", "-6"} {
+		s.Rules[i], e = readRules(f)
+		if e != nil {
+			return s, nil, e
+		}
+	}
+	var dns []netip.Addr
+	s.DNS, dns, e = readDNS()
+	return s, dns, e
+}
+func (p Policy) valid() bool {
+	a := p.Endpoint.Addr()
+	if !a.IsGlobalUnicast() || a.Zone() != "" || a.Is4In6() || p.Endpoint.Port() == 0 || p.Endpoint.Port() == 53 || p.MTU < 1280 || p.MTU > 1500 || p.Confirmation < time.Second || p.Confirmation > 5*time.Minute || len(p.Include) > 64 {
+		return false
+	}
+	for i, x := range p.Include {
+		if !x.IsValid() || x != x.Masked() || x.Addr().Is4In6() || x.Bits() == 0 || !x.Addr().IsGlobalUnicast() {
+			return false
+		}
+		for _, y := range p.Include[:i] {
+			if x.Overlaps(y) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+func preflight(p Policy) (*lease, error) {
+	l := &lease{Policy: p}
+	if !p.valid() {
+		return nil, unsafeNetwork
+	}
+	var e error
+	l.Namespace, e = os.Readlink("/proc/self/ns/net")
+	if e != nil {
+		return nil, unsafeNetwork
+	}
+	var id [12]byte
+	rand.Read(id[:])
+	l.Generation = "tvx_" + hex.EncodeToString(id[:])
+	l.Managed, l.ManagementRoute, e = management()
+	// This transaction requires a live management session as a recovery path.
+	if e != nil || !l.Managed.Local.IsValid() {
+		return nil, unsafeNetwork
+	}
+	l.PeerRoute, e = lookup(p.Endpoint.Addr(), "ipproto", "tcp", "dport", port(p.Endpoint))
+	if e != nil {
+		return nil, e
+	}
+	l.Before, l.Resolvers, e = snapshot()
+	if e != nil {
+		return nil, e
+	}
+	if _, err := net.InterfaceByName(profiles.Device); err == nil {
+		return nil, conflict
+	}
+	var routes []route
+	if json.Unmarshal(l.Before.Routes, &routes) != nil {
+		return nil, unsafeNetwork
+	}
+	for _, r := range routes {
+		if r.Table == table || r.Dev == profiles.Device {
+			return nil, conflict
+		}
+		dst, err := netip.ParsePrefix(r.Dst)
+		if err != nil {
+			a, e := netip.ParseAddr(r.Dst)
+			if e != nil {
+				continue
+			}
+			dst = netip.PrefixFrom(a, a.BitLen())
+		}
+		if dst.Bits() != 0 && (dst.Overlaps(netip.MustParsePrefix(profiles.Tunnel4)) || dst.Overlaps(netip.MustParsePrefix(profiles.Tunnel6))) {
+			return nil, conflict
+		}
+	}
+	for _, raw := range l.Before.Rules {
+		var rules []struct {
+			Priority int
+			Table    string
+		}
+		if json.Unmarshal(raw, &rules) != nil {
+			return nil, unsafeNetwork
+		}
+		for _, r := range rules {
+			if !(r.Priority == 0 && r.Table == "local" || r.Priority == 32766 && r.Table == "main" || r.Priority == 32767 && r.Table == "default") {
+				return nil, conflict
+			}
+		}
+	}
+	if _, e := tool(nft, l.firewall(), "-c", "-f", "-"); e != nil {
+		return nil, e
+	}
+	return l, nil
+}
+func (l *lease) prefixes() []netip.Prefix {
+	if len(l.Policy.Include) == 0 {
+		return []netip.Prefix{netip.MustParsePrefix("0.0.0.0/0"), netip.MustParsePrefix("::/0")}
+	}
+	out := append([]netip.Prefix(nil), l.Policy.Include...)
+	for _, dns := range l.Resolvers {
+		covered := false
+		for _, p := range out {
+			covered = covered || p.Contains(dns)
+		}
+		if !covered {
+			out = append(out, netip.PrefixFrom(dns, dns.BitLen()))
+		}
+	}
+	return out
+}
+
+func nftFamily(a netip.Addr) string {
+	if a.Is4() {
+		return "ip"
+	}
+	return "ip6"
+}
+func (l *lease) firewall() string {
+	var b strings.Builder
+	fmt.Fprintf(&b, "create table inet %s\n", l.Generation)
+	fmt.Fprintf(&b, "add chain inet %s egress { type filter hook output priority -5; policy drop; }\n", l.Generation)
+	add := func(v string) { fmt.Fprintf(&b, "add rule inet %s egress %s\n", l.Generation, v) }
+	add(`oifname "lo" accept`)
+	add(`oifname "` + profiles.Device + `" accept`)
+	m := l.Managed
+	f := nftFamily(m.Local.Addr())
+	add(fmt.Sprintf("oifname %q %s saddr %s %s daddr %s tcp sport %d ct direction reply accept", l.ManagementRoute.Dev, f, m.Local.Addr(), f, m.Remote.Addr(), m.Local.Port()))
+	peer := l.Policy.Endpoint
+	add(fmt.Sprintf("oifname %q %s daddr %s tcp dport %d accept", l.PeerRoute.Dev, nftFamily(peer.Addr()), peer.Addr(), peer.Port()))
+	if len(l.Policy.Include) > 0 {
+		add("meta l4proto { tcp, udp } th dport { 53, 853 } drop")
+		for _, p := range l.prefixes() {
+			add(fmt.Sprintf("%s daddr %s drop", nftFamily(p.Addr()), p))
+		}
+		add("accept")
+	}
+	return b.String()
+}
+func (l *lease) rules() []rule {
+	m := l.Managed
+	peer := l.Policy.Endpoint
+	return []rule{
+		{family(m.Local.Addr()), 18090, []string{"from", m.Local.Addr().String(), "to", m.Remote.Addr().String(), "ipproto", "tcp", "sport", port(m.Local)}, "main", nil},
+		{family(peer.Addr()), 18091, []string{"to", peer.Addr().String(), "ipproto", "tcp", "dport", port(peer)}, "main", nil},
+		{"-4", 18100, nil, table, nil}, {"-6", 18100, nil, table, nil},
+	}
+}
+
+func (r rule) execute(op string) error {
+	args := []string{r.Family, "rule", op, "priority", strconv.Itoa(r.Priority), "protocol", protocol, "table", r.Table}
+	_, e := tool(ip, "", append(args, r.Selectors...)...)
+	return e
+}
+func (r rule) read() ([]byte, error) {
+	b, e := readRules(r.Family)
+	var rows []json.RawMessage
+	if e != nil || json.Unmarshal(b, &rows) != nil {
+		return nil, unsafeNetwork
+	}
+	var match []byte
+	for _, row := range rows {
+		var item struct {
+			Priority        int
+			Protocol, Table string
+		}
+		if json.Unmarshal(row, &item) != nil {
+			return nil, unsafeNetwork
+		}
+		if item.Priority == r.Priority {
+			if match != nil || item.Protocol != protocol || item.Table != r.Table {
+				return nil, conflict
+			}
+			match = row
+		}
+	}
+	return match, nil
+}
+func (l *lease) digest() (string, error) {
+	b, e := tool(nft, "", "-j", "-a", "list", "table", "inet", l.Generation)
+	if e != nil {
+		return "", e
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(b)), nil
+}
+func (l *lease) save(dir string) error {
+	data, e := json.Marshal(l)
+	if e != nil || len(data) > 16<<20 {
+		return unsafeNetwork
+	}
+	tmp := filepath.Join(dir, "."+rand.Text())
+	if e = storage.WriteNew(tmp, data); e != nil {
+		return e
+	}
+	defer os.Remove(tmp)
+	if e = os.Rename(tmp, filepath.Join(dir, journal)); e != nil {
+		return unsafeNetwork
+	}
+	d, e := os.Open(dir)
+	if e != nil {
+		return unsafeNetwork
+	}
+	defer d.Close()
+	return d.Sync()
+}
+func openTun() (*os.File, error) {
+	f, e := os.OpenFile("/dev/net/tun", os.O_RDWR|unix.O_NOFOLLOW, 0)
+	if e != nil {
+		return nil, unsafeNetwork
+	}
+	req, e := unix.NewIfreq(profiles.Device)
+	if e != nil {
+		f.Close()
+		return nil, unsafeNetwork
+	}
+	req.SetUint16(unix.IFF_TUN | unix.IFF_NO_PI | unix.IFF_TUN_EXCL)
+	if unix.IoctlIfreq(int(f.Fd()), unix.TUNSETIFF, req) != nil {
+		f.Close()
+		return nil, unsafeNetwork
+	}
+	return f, nil
+}
+
+func (l *lease) routeDigest() (string, error) {
+	var all []byte
+	for _, f := range []string{"-4", "-6"} {
+		data, e := tool(ip, "", "-j", f, "route", "show", "table", table)
+		if e != nil {
+			return "", e
+		}
+		all = append(all, data...)
+	}
+	return fmt.Sprintf("%x", sha256.Sum256(all)), nil
+}
+
+func (l *lease) apply(dir string) error {
+	for _, args := range [][]string{
+		{"addr", "add", profiles.Tunnel4, "dev", profiles.Device},
+		{"-6", "addr", "add", profiles.Tunnel6, "dev", profiles.Device, "nodad"},
+		{"link", "set", "dev", profiles.Device, "mtu", strconv.Itoa(l.Policy.MTU), "up"},
+	} {
+		if _, e := tool(ip, "", args...); e != nil {
+			return e
+		}
+	}
+	for _, p := range l.prefixes() {
+		if _, e := tool(ip, "", family(p.Addr()), "route", "add", p.String(), "dev", profiles.Device, "table", table, "proto", protocol); e != nil {
+			return e
+		}
+	}
+	digest, err := l.routeDigest()
+	if err != nil {
+		return err
+	}
+	l.RouteDigest = digest
+	// Preserve management and upstream routes before changing traffic policy.
+	for i, r := range l.rules() {
+		if i == 2 {
+			if _, e := tool(nft, l.firewall(), "-f", "-"); e != nil {
+				return e
+			}
+			digest, e := l.digest()
+			if e != nil {
+				return e
+			}
+			l.FirewallDigest = digest
+			if e = l.save(dir); e != nil {
+				return e
+			}
+		}
+		if e := r.execute("add"); e != nil {
+			return e
+		}
+		data, e := r.read()
+		if e != nil || len(data) == 0 {
+			return conflict
+		}
+		r.Readback = data
+		l.Rules = append(l.Rules, r)
+		if e = l.save(dir); e != nil {
+			return e
+		}
+	}
+	return l.verify()
+}
+
+func (l *lease) verify() error {
+	iface, err := net.InterfaceByName(profiles.Device)
+	if err != nil || iface.MTU != l.Policy.MTU || iface.Flags&net.FlagUp == 0 {
+		return unsafeNetwork
+	}
+	if d, e := l.routeDigest(); e != nil || d != l.RouteDigest {
+		return conflict
+	}
+	b, _, e := readDNS()
+	if e != nil || !bytes.Equal(b, l.Before.DNS) || !established(l.Managed) {
+		return unsafeNetwork
+	}
+	r, e := managementRoute(l.Managed)
+	if e != nil || r != l.ManagementRoute {
+		return unsafeNetwork
+	}
+	peer := l.Policy.Endpoint
+	if r, e := lookup(peer.Addr(), "ipproto", "tcp", "dport", port(peer)); e != nil || r != l.PeerRoute {
+		return unsafeNetwork
+	}
+	for _, a := range l.Resolvers {
+		r, e := lookup(a)
+		if e != nil || r.Dev != profiles.Device || r.Table != table {
+			return unsafeNetwork
+		}
+	}
+	if d, e := l.digest(); e != nil || d != l.FirewallDigest {
+		return conflict
+	}
+	for _, r := range l.Rules {
+		if b, e := r.read(); e != nil || !bytes.Equal(b, r.Readback) {
+			return conflict
+		}
+	}
+	return nil
+}
+
+// Kernel routes and addresses share the lifetime of the nonpersistent TUN.
+// Delete exact policy rules in reverse order. Release the firewall last.
+func (l *lease) rollback(dir string) error {
+	ns, e := os.Readlink("/proc/self/ns/net")
+	if e != nil || ns != l.Namespace || !generation.MatchString(l.Generation) || !l.Policy.valid() || len(l.Rules) > len(l.rules()) {
+		return conflict
+	}
+	expected := l.rules()
+	// A crash between a kernel acknowledgement and durable read-back
+	// leaves ownership ambiguous. Do not lose that evidence or drop the guard.
+	for _, pending := range expected[len(l.Rules):] {
+		if b, e := pending.read(); e != nil || len(b) > 0 {
+			return conflict
+		}
+	}
+	if l.FirewallDigest == "" {
+		b, e := tool(nft, "", "-j", "list", "tables")
+		if e != nil || bytes.Contains(b, []byte(l.Generation)) {
+			return conflict
+		}
+	} else if digest, e := l.digest(); e != nil || digest != l.FirewallDigest {
+		return conflict
+	}
+	for i := len(l.Rules) - 1; i >= 0; i-- {
+		r := expected[i]
+		data, e := r.read()
+		if e != nil {
+			return conflict
+		}
+		if len(data) == 0 {
+			continue
+		}
+		if !bytes.Equal(data, l.Rules[i].Readback) || r.execute("del") != nil {
+			return conflict
+		}
+	}
+	if l.FirewallDigest != "" {
+		digest, e := l.digest()
+		if e != nil || digest != l.FirewallDigest {
+			return conflict
+		}
+		if _, e = tool(nft, "", "delete", "table", "inet", l.Generation); e != nil {
+			return conflict
+		}
+	}
+	return os.Remove(filepath.Join(dir, journal))
+}
+
+func Recover(dir string) error {
+	lock, e := storage.Acquire(dir, true)
+	if e != nil {
+		return e
+	}
+	defer lock.Close()
+	path := filepath.Join(dir, journal)
+	if _, e := os.Lstat(path); os.IsNotExist(e) {
+		return nil
+	}
+	b, e := storage.ReadPrivate(path, 16<<20)
+	var l lease
+	if e != nil || json.Unmarshal(b, &l) != nil {
+		return conflict
+	}
+	return l.rollback(dir)
+}
+
+// Watch requires a fresh confirmation after setup and regular verified
+// heartbeats thereafter. EOF, timeout and network drift revoke the lease.
+func Watch(dir string, p Policy, control *net.UnixConn) (err error) {
+	if p.Confirmation == 0 {
+		p.Confirmation = time.Minute
+	}
+	lock, e := storage.Acquire(dir, true)
+	if e != nil {
+		return e
+	}
+	defer lock.Close()
+	if _, e = os.Lstat(filepath.Join(dir, journal)); !os.IsNotExist(e) {
+		return conflict
+	}
+	l, e := preflight(p)
+	if e != nil {
+		return fmt.Errorf("preflight: %w", e)
+	}
+	if e = l.save(dir); e != nil {
+		return e
+	}
+	defer func() {
+		if e := l.rollback(dir); e != nil {
+			err = e
+		}
+	}()
+	tun, e := openTun()
+	if e != nil {
+		return fmt.Errorf("TUN: %w", e)
+	}
+	defer tun.Close()
+	if e = l.apply(dir); e != nil {
+		return fmt.Errorf("apply: %w", e)
+	}
+	if _, _, e = control.WriteMsgUnix([]byte{1}, unix.UnixRights(int(tun.Fd())), nil); e != nil {
+		return unsafeNetwork
+	}
+	deadline := time.Now().Add(p.Confirmation)
+	for {
+		control.SetReadDeadline(deadline)
+		var frame [2]byte
+		n, e := control.Read(frame[:])
+		if e != nil || n != 1 {
+			return unsafeNetwork
+		}
+		if frame[0] == 'D' {
+			return nil
+		}
+		if frame[0] != 'C' || l.verify() != nil || time.Now().After(deadline) {
+			return unsafeNetwork
+		}
+		deadline = time.Now().Add(60 * time.Second)
+		control.SetWriteDeadline(time.Now().Add(time.Second))
+		if _, e = control.Write([]byte{'V'}); e != nil {
+			return unsafeNetwork
+		}
+	}
+}

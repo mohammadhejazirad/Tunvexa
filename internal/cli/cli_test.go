@@ -69,7 +69,8 @@ func TestCLI(t *testing.T) {
 	}
 	run(0, "", "version")
 	run(0, "", "doctor")
-	run(8, "", "connect", "example", "--mode", "tunnel", "--dry-run")
+	run(8, "", "connect", "example", "--mode", "tunnel")
+	run(2, "", "connect", "example", "--mode", "tunnel", "--dry-run")
 	run(2, "", "profiles", "import", "--file", "file", "--stdin")
 	run(2, "", "profiles", "delete", "x", "--dry-run", "--yes")
 	run(4, "https://127.0.0.1/private-value", "subs", "add", "--name", "test", "--stdin", "--direct", "--allow-private")
