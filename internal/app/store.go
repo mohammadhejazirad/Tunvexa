@@ -12,6 +12,7 @@ import (
 
 	"tunvexa/internal/anyconnect"
 	"tunvexa/internal/domain"
+	"tunvexa/internal/engine"
 	"tunvexa/internal/profiles"
 	"tunvexa/internal/storage"
 	"tunvexa/internal/wireguard"
@@ -34,11 +35,11 @@ type source struct {
 	URL, ETag, Modified, PrivateIP string
 }
 type workspace struct {
-	AutoConnect bool   `json:"auto_connect,omitempty"`
-	RestoreLast bool   `json:"restore_last,omitempty"`
-	Theme       string `json:"theme,omitempty"`
-	Columns     string `json:"columns,omitempty"`
-	Egress      string `json:"egress,omitempty"`
+	AutoConnect bool    `json:"auto_connect,omitempty"`
+	RestoreLast bool    `json:"restore_last,omitempty"`
+	Theme       string  `json:"theme,omitempty"`
+	Columns     string  `json:"columns,omitempty"`
+	Cache       *egress `json:"egress_check,omitempty"`
 }
 type snapshot struct {
 	Schema    int
@@ -59,10 +60,10 @@ type SessionInfo struct {
 	RestoreLast bool   `json:"restore_last"`
 	Theme       string `json:"theme,omitempty"`
 	Columns     string `json:"columns,omitempty"`
-	Egress      string `json:"egress,omitempty"`
 	Intent      string `json:"connection_intent"`
 }
 type List struct {
+	cached        *egress
 	Profiles      []domain.Profile      `json:"profiles"`
 	Subscriptions []domain.Subscription `json:"subscriptions"`
 	Endpoints     []Endpoint            `json:"endpoints,omitempty"`
@@ -110,7 +111,6 @@ func (s Store) List() (list List, err error) {
 				list.Session.LastOK = r.Meta.ID
 				if intent.Allow {
 					list.Session.Intent = "allow"
-					list.Session.ActiveID = r.Meta.ID
 				}
 			}
 			list.Profiles = append(list.Profiles, r.Meta)
@@ -134,13 +134,19 @@ func (s Store) List() (list List, err error) {
 			r.Meta.ProfileCount, r.Meta.WorkingCount, r.Meta.FailedCount = c[0], c[1], c[2]
 			list.Subscriptions = append(list.Subscriptions, r.Meta)
 		}
+		list.cached = state.Workspace.Cache
 		list.Session = SessionInfo{
-			ActiveID: list.Session.ActiveID, LastOK: list.Session.LastOK, Intent: list.Session.Intent,
+			LastOK: list.Session.LastOK, Intent: list.Session.Intent,
 			AutoConnect: state.Workspace.AutoConnect, RestoreLast: state.Workspace.RestoreLast,
-			Theme: state.Workspace.Theme, Columns: state.Workspace.Columns, Egress: state.Workspace.Egress,
+			Theme: state.Workspace.Theme, Columns: state.Workspace.Columns,
 		}
 		return nil
 	})
+	if err == nil {
+		if current, e := engine.Status(s.Dir, false); e == nil && current.Phase == "Connected" {
+			list.Session.ActiveID = current.ID
+		}
+	}
 	return
 }
 

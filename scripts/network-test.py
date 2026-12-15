@@ -28,6 +28,7 @@ CLIENT, PEER = "192.0.2.1", "192.0.2.2"
 # The public-address policy must be exercised without Internet access. The
 # provider address belongs only to lo inside the detached server namespace.
 PROVIDER = "93.184.216.34"
+IP_HOSTS = ("api.ipify.org", "api6.ipify.org", "api.myip.com")
 A, AAAA, DNS = "198.18.1.10", "2001:db8:1::10", "198.18.0.53"
 
 
@@ -53,6 +54,22 @@ def serve(root):
         def do_GET(self):
             if self.server.server_address[0] == PROVIDER:
                 assert self.client_address[0] == PROVIDER
+                if self.server.server_port == 443:
+                    host = self.headers["Host"]
+                    assert host in IP_HOSTS
+                    with (root / "lookups").open("a") as f:
+                        f.write(host + "\n")
+                    if (root / "provider-down").exists():
+                        self.send_error(503)
+                        return
+                    # Local provider fixtures. No public egress is measured.
+                    result = {"ip": "2606:4700:4700::1111" if host == IP_HOSTS[1] else PROVIDER}
+                    if host == IP_HOSTS[2]:
+                        result.update(country="Germany", cc="DE")
+                    self.send_response(200)
+                    self.end_headers()
+                    self.wfile.write(json.dumps(result).encode())
+                    return
                 self.send_response(200)
                 self.end_headers()
                 self.wfile.write((root / "subscription").read_bytes())
@@ -72,6 +89,10 @@ def serve(root):
         server = TCP((address, 18443), Handler)
         server.socket = ctx.wrap_socket(server.socket, server_side=True)
         threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    ip_api = http.server.ThreadingHTTPServer((PROVIDER, 443), Handler)
+    ip_api.socket = ctx.wrap_socket(ip_api.socket, server_side=True)
+    threading.Thread(target=ip_api.serve_forever, daemon=True).start()
 
     def echo(family, addr, port):
         with socket.socket(family, socket.SOCK_DGRAM) as sock:
@@ -332,7 +353,7 @@ def run(out, root, children):
     nft("add", "table", "inet", "unrelated")
     check("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", root / "identity")
     check("openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048", "-subj", "/CN=probe.test",
-          "-addext", f"subjectAltName=IP:{A},IP:{AAAA},DNS:feed.test", "-days", "3",
+          "-addext", f"subjectAltName=IP:{A},IP:{AAAA},DNS:feed.test" + "".join(",DNS:" + h for h in IP_HOSTS), "-days", "3",
           "-keyout", "key", "-out", "cert", stderr=sp.DEVNULL)
     (root / "body").write_bytes(secrets.token_bytes(32768))
     start(*ns, sys.executable, HERE, "serve", root)
@@ -419,6 +440,9 @@ def run(out, root, children):
                 outbound["security"] = "auto"
             config["inbounds"].append(inbound)
             outbounds[protocol + "-" + kind] = outbound
+    config["dns"] = {"servers": [{"type": "hosts", "tag": "local-api",
+                                 "predefined": {host: PROVIDER for host in IP_HOSTS}}]}
+    config["outbounds"][0]["domain_resolver"] = "local-api"
     peer = start(*ns, out / "lab-server", "run", "-c", "stdin", stdin=sp.PIPE,
                  stdout=sp.DEVNULL, stderr=sp.DEVNULL)
     peer.stdin.write(json.dumps(config).encode())
@@ -455,6 +479,15 @@ def run(out, root, children):
     process = start(*client, "run", "--profile", identifier, "--probe", f"https://{A}:18443/",
                     env=env, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
     until(lambda: cli("status")["state"] == "Connected")
+    report = cli("ip", "--refresh")
+    assert report["ipv4"] == PROVIDER and report["ipv6"] == "2606:4700:4700::1111" and report["country_code"] == "DE"
+    assert cli("ip")["cached"] and (root / "lookups").read_text().splitlines() == list(IP_HOSTS)
+    (root / "provider-down").touch()
+    cli("ip", "--refresh", success=False)
+    cli("ip", success=False)
+    (root / "provider-down").unlink()
+    assert not cli("ip").get("cached")
+    print("PASS HTTPS provider fixtures through VLESS, matching addresses, cache, failure and refresh", flush=True)
     url = f"https://feed.test:18443/subscription?token={token}".encode()
     source = cli("subs", "add", "--name", "Isolated", "--via-proxy", "--stdin", data=url)["source_id"]
     assert cli("subs", "show", source)["name"] == "Isolated"
@@ -470,6 +503,14 @@ def run(out, root, children):
     cli("subs", "refresh", source, "--via-proxy")
     cli("disconnect")
     assert process.wait(timeout=6) == 0
+    cli("ip", success=False)
+    new_session = start(*client, "run", "--profile", identifier, "--probe", f"https://{A}:18443/",
+                        env=env, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+    until(lambda: cli("status")["state"] == "Connected")
+    assert not cli("ip").get("cached")
+    cli("disconnect")
+    assert new_session.wait(timeout=6) == 0
+    print("PASS egress cache invalid after process restart with same profile and ports", flush=True)
     cli("subs", "refresh", source, "--via-proxy", success=False)
     ip("route", "del", "prohibit", PROVIDER + "/32")
     print("PASS HTTPS subscription via live VLESS, authoritative DNS change, rejected corruption and proxy loss", flush=True)

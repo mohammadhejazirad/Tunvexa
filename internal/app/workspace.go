@@ -168,16 +168,6 @@ func (s Store) RememberTest(id, status string, ms int) error {
 	})
 }
 
-func (s Store) RememberEgress(summary string) error {
-	if !domain.Text(summary) || len(summary) == 0 || len(summary) > 180 {
-		return domain.Fail(domain.Invalid, "Invalid IP summary.")
-	}
-	return s.transaction(true, func(state *snapshot) error {
-		state.Workspace.Egress = summary
-		return nil
-	})
-}
-
 func (s Store) SetPref(name, value string) error {
 	return s.transaction(true, func(state *snapshot) error {
 		switch name {

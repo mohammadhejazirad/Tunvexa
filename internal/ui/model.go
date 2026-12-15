@@ -16,7 +16,6 @@ import (
 	"tunvexa/internal/clipboard"
 	"tunvexa/internal/domain"
 	"tunvexa/internal/engine"
-	"tunvexa/internal/ipdetect"
 	"tunvexa/internal/profiles"
 	"tunvexa/internal/storage"
 	"tunvexa/internal/ui/wizard"
@@ -275,20 +274,10 @@ func (m *model) maybeAuto() tea.Cmd {
 }
 
 func (m *model) refreshIP() tea.Cmd {
-	host, port, ascii := m.state.Ports.Host(), m.state.Ports.SOCKS, m.ascii
+	ascii := m.ascii || m.mono
 	return m.work("Checking public IP through the proxy...", func(ctx context.Context, a app.Runtime) (string, error) {
-		cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
-		defer cancel()
-		report, _ := ipdetect.ThroughProxy(cctx, host, port)
-		summary := report.Summary
-		if report.CountryCode != "" {
-			summary = strings.TrimSpace(ipdetect.Label(report.CountryCode, report.Country, ascii) + " " + report.IPv4 + " " + report.IPv6)
-		}
-		if !domain.Text(summary) || len(summary) == 0 || len(summary) > 180 {
-			summary = "Public IP: Verification unavailable"
-		}
-		_ = a.Store.RememberEgress(summary)
-		return summary, nil
+		report, e := a.Store.PublicIP(ctx, true, ascii)
+		return report.Summary, e
 	})
 }
 

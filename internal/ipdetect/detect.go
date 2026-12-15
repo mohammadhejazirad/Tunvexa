@@ -11,14 +11,18 @@ import (
 	"net/netip"
 	"net/url"
 	"strconv"
+	"strings"
 	"time"
+	"unicode/utf8"
 
 	"golang.org/x/net/proxy"
 	"tunvexa/internal/domain"
+	"tunvexa/internal/subscriptions"
 )
 
 // Report is safe to print. It contains no profile secrets.
 type Report struct {
+	Cached      bool      `json:"cached,omitempty"`
 	IPv4        string    `json:"ipv4,omitempty"`
 	IPv6        string    `json:"ipv6,omitempty"`
 	Country     string    `json:"country,omitempty"`
@@ -49,29 +53,29 @@ func ThroughProxy(ctx context.Context, host string, port int) (Report, error) {
 	}
 	dialer, err := proxy.FromURL(&url.URL{Scheme: "socks5", Host: net.JoinHostPort(host, strconv.Itoa(port))}, &net.Dialer{Timeout: 5 * time.Second})
 	if err != nil {
-		return unavailable("The loopback proxy could not be used."), nil
+		return Report{}, lookupFailed
 	}
 	ctxDial, ok := dialer.(proxy.ContextDialer)
 	if !ok {
-		return unavailable("The loopback proxy could not be used."), nil
+		return Report{}, lookupFailed
 	}
 	client := &http.Client{Timeout: 8 * time.Second, Transport: &http.Transport{
-		DialContext: ctxDial.DialContext,
-		// A nil Proxy uses the environment. Return no proxy so a failed SOCKS
-		// dial cannot continue as a direct request.
-		Proxy:                 func(*http.Request) (*url.URL, error) { return nil, nil },
+		DialContext:        ctxDial.DialContext,
+		DisableCompression: true, MaxResponseHeaderBytes: 16384,
 		DisableKeepAlives:     true,
 		ForceAttemptHTTP2:     false,
 		TLSHandshakeTimeout:   5 * time.Second,
 		ResponseHeaderTimeout: 8 * time.Second,
 		MaxIdleConns:          2,
 	}}
-	return detect(ctx, client, live), nil
+	report := detect(ctx, client, live)
+	if report.IPv4 == "" && report.IPv6 == "" {
+		return report, lookupFailed
+	}
+	return report, nil
 }
 
-func unavailable(summary string) Report {
-	return Report{Checked: time.Now().UTC(), IPv4Status: "Not Available", IPv6Status: "Not Available", Summary: summary}
-}
+var lookupFailed = domain.Fail(domain.Connection, "Public IP verification unavailable. No direct request was sent.")
 
 func detect(ctx context.Context, client *http.Client, ep endpoints) Report {
 	report := Report{Checked: time.Now().UTC(), IPv4Status: "Not Available", IPv6Status: "Not Available", Provider: "ipify.org, api.myip.com"}
@@ -81,10 +85,9 @@ func detect(ctx context.Context, client *http.Client, ep endpoints) Report {
 	if ip, ok := one(ctx, client, ep.V6); ok && ip.Is6() {
 		report.IPv6, report.IPv6Status = ip.String(), "Available"
 	}
-	if geo, ok := location(ctx, client, ep.Geo); ok {
-		report.Country, report.CountryCode = geo.Country, geo.CC
-		if report.CountryCode == "XX" || report.Country == "" {
-			report.Country, report.CountryCode = "", ""
+	if report.IPv4 != "" || report.IPv6 != "" {
+		if geo, ok := location(ctx, client, ep.Geo); ok && (geo.IP == report.IPv4 || geo.IP == report.IPv6) {
+			report.Country, report.CountryCode = geo.Country, geo.CC
 		}
 	}
 	switch {
@@ -104,7 +107,7 @@ func one(ctx context.Context, client *http.Client, raw string) (netip.Addr, bool
 		return netip.Addr{}, false
 	}
 	ip, err := netip.ParseAddr(body.IP)
-	if err != nil || !ip.IsGlobalUnicast() {
+	if err != nil || ip.Is4In6() || !subscriptions.PublicAddress(ip) {
 		return netip.Addr{}, false
 	}
 	return ip, true
@@ -121,9 +124,11 @@ func location(ctx context.Context, client *http.Client, raw string) (geoBody, bo
 	if err := getJSON(ctx, client, raw, &body); err != nil {
 		return geoBody{}, false
 	}
-	if len(body.CC) != 2 || !domain.Text(body.Country) || len(body.Country) > 80 {
+	ip, err := netip.ParseAddr(body.IP)
+	if err != nil || ip.Is4In6() || !subscriptions.PublicAddress(ip) || body.CC == "XX" || Label(body.CC, "", true) == "Unverified" || !domain.Text(body.Country) || strings.TrimSpace(body.Country) == "" || len(body.Country) > 80 {
 		return geoBody{}, false
 	}
+	body.IP = ip.String()
 	return body, true
 }
 
@@ -132,8 +137,13 @@ func getJSON(ctx context.Context, client *http.Client, raw string, dest any) err
 	if err != nil {
 		return err
 	}
+	if req.URL.Scheme != "https" || req.URL.User != nil || req.URL.Hostname() == "" {
+		return lookupFailed
+	}
 	req.Header.Set("Accept", "application/json")
-	res, err := client.Do(req)
+	secure := *client
+	secure.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
+	res, err := secure.Do(req)
 	if err != nil {
 		return err
 	}
@@ -141,9 +151,12 @@ func getJSON(ctx context.Context, client *http.Client, raw string, dest any) err
 	if res.StatusCode != 200 {
 		return domain.Fail(domain.Connection, "unavailable")
 	}
-	b, err := io.ReadAll(io.LimitReader(res.Body, 4096))
+	b, err := io.ReadAll(io.LimitReader(res.Body, 4097))
 	if err != nil {
 		return err
+	}
+	if len(b) > 4096 || !utf8.Valid(b) {
+		return lookupFailed
 	}
 	return json.Unmarshal(b, dest)
 }
@@ -163,4 +176,12 @@ func Label(cc, country string, ascii bool) string {
 	a := rune(cc[0]-'A') + 0x1F1E6
 	b := rune(cc[1]-'A') + 0x1F1E6
 	return string([]rune{a, b}) + " " + name
+}
+
+func (r Report) Display(ascii bool) string {
+	label := ""
+	if r.CountryCode != "" {
+		label = Label(r.CountryCode, r.Country, ascii) + " "
+	}
+	return strings.TrimSpace(label + r.IPv4 + " " + r.IPv6)
 }

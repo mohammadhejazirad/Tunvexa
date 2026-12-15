@@ -5,12 +5,9 @@ import (
 	"io"
 	"os"
 	"strings"
-	"time"
 
 	"tunvexa/internal/clipboard"
 	"tunvexa/internal/domain"
-	"tunvexa/internal/engine"
-	"tunvexa/internal/ipdetect"
 	"tunvexa/internal/migrate"
 	"tunvexa/internal/profiles"
 	"tunvexa/internal/storage"
@@ -101,33 +98,8 @@ func (o *options) migrateFile() (any, error) {
 }
 
 func (o *options) publicIP(ctx context.Context) (any, error) {
-	st, err := engine.Status(o.Store.Dir, false)
-	if err != nil || st.Phase != "Connected" {
-		return nil, domain.Fail(domain.Connection, "Public IP checks require a connected loopback proxy. No direct request was sent.")
-	}
-	if st.Ports.Authenticated {
-		return nil, domain.Fail(domain.Policy, "IP checks do not support an authenticated local proxy. No direct request was sent.")
-	}
 	if e := o.unlock(); e != nil {
 		return nil, e
 	}
-	if !o.has("refresh") {
-		list, e := o.Store.List()
-		if e == nil && list.Session.Egress != "" {
-			return map[string]string{"summary": list.Session.Egress, "source": "cache"}, nil
-		}
-	}
-	check, cancel := context.WithTimeout(ctx, 20*time.Second)
-	defer cancel()
-	report, _ := ipdetect.ThroughProxy(check, st.Ports.Host(), st.Ports.SOCKS)
-	summary := report.Summary
-	if report.CountryCode != "" {
-		label := ipdetect.Label(report.CountryCode, report.Country, o.has("ascii"))
-		summary = strings.TrimSpace(label + " " + report.IPv4 + " " + report.IPv6)
-	}
-	if domain.Text(summary) && summary != "" && len(summary) <= 180 {
-		report.Summary = summary
-		_ = o.Store.RememberEgress(summary)
-	}
-	return report, nil
+	return o.Store.PublicIP(ctx, o.has("refresh"), o.has("ascii") || o.has("no-color") || os.Getenv("NO_COLOR") != "")
 }

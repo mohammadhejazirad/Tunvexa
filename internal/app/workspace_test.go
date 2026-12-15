@@ -45,11 +45,15 @@ func TestWorkspaceRoundTrip(t *testing.T) {
 	if e := storage.WriteIntent(s.Dir, token); e != nil {
 		t.Fatal(e)
 	}
-	if e := s.RememberEgress("DE Germany 203.0.113.8"); e != nil {
+	if e := s.transaction(true, func(v *snapshot) error {
+		v.Workspace.Cache = &egress{}
+		v.Workspace.Cache.Report.IPv4 = "203.0.113.8"
+		return nil
+	}); e != nil {
 		t.Fatal(e)
 	}
 	list, err = s.List()
-	if err != nil || list.Profiles[0].LatencyMS != 42 || !list.Session.AutoConnect || list.Session.LastOK != id || list.Session.Egress == "" {
+	if err != nil || list.Profiles[0].LatencyMS != 42 || !list.Session.AutoConnect || list.Session.LastOK != id || list.cached == nil {
 		t.Fatal(err, list.Session, list.Profiles)
 	}
 	sorted, err := (Filter{Sort: "latency"}).Profiles(list.Profiles)

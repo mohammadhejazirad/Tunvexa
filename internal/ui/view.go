@@ -162,9 +162,12 @@ func (m *model) content(w, h int) []string {
 				}
 			}
 			rows = append(rows, fmt.Sprintf("Dual HTTPS check  %d ms   %s UTC", m.state.ProbeMS, m.state.Verified.Format("15:04:05")))
-			egress := m.list.Session.Egress
+			egress := m.list.Egress(m.state, m.ascii || m.mono)
 			if egress == "" {
-				egress = "Public IP: Not tested   g Refresh through proxy"
+				egress = "Public IP: Not tested"
+				if !m.state.Ports.Authenticated && !m.session && !m.locked {
+					egress += "   g Refresh through proxy"
+				}
 			}
 			rows = append(rows, egress)
 			if !m.state.ConnectedAt.IsZero() {
