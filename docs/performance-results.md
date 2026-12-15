@@ -1,11 +1,15 @@
-# Performance results
+# Performance results for 7225ba6
 
-No new RSS, CPU, or 24-hour measurement was taken for this change. The previous controller and package figures remain in `docs/size-report.md` and `docs/release-evidence.md`. They describe the binaries identified there, not a claim that this unreleased tree has the same hashes.
+See the [size and timing tables](size-report.md) for exact bytes, process-level samples and reproduction. These measurements used the [identified Linux amd64 binaries](release-evidence.md) on 2026-12-15.
 
-What was run on this machine (Linux amd64, Go 1.27.5) after the import and vault work:
+| Test | Ubuntu desktop | Isolated KVM, two vCPUs and 1 GiB | Interpretation |
+|---|---:|---:|---|
+| First PTY text | 44.88 ms | 40.12 ms | Below 500 ms in these runs. Cold disk startup remains unmeasured. |
+| Page change p95 | 23.95 ms | 23.97 ms | Below 100 ms for 40 changes on a 100×28 PTY. |
+| Idle CPU and RSS | 0.2%, 15.72 MB | 0.1%, 16.76 MB | Within the 1% and 40 MB targets over ten seconds. |
+| Managed daemon plus worker RSS | 42.91 MB | 37.27 MB | Below 100 MB at the 35 s and 30 s samples respectively. Peak and shared-page accounting differ. |
+| Managed HTTPS versus matched relay | 0.55% lower | 1.02% higher | Twelve local samples per path. No WAN inference. |
 
-| Command | Result |
-|---|---|
-| `go test ./internal/ingest/ ./internal/ipdetect/ ./internal/migrate/ ./internal/app/ ./internal/ui/ ./internal/cli/ ./internal/profiles/ ./internal/storage/` | Pass |
+The host run completed 100 four-profile batches with authenticated probes. A separate stress process completed 100 VLESS cycles. Each 25-cycle observation matched the warm-up count of seven open descriptors and two goroutines. The proxy controller no longer derives a new Argon2id vault key during every restore authorization check. Unlock still uses Argon2id.
 
-Not run for this change: 512 MB and 1 GB host trials, 100 / 1,000 / 10,000 profile UI timing, `pprof`, proxy-mode RSS, tunnel-mode RSS, and the 24-hour soak. The soak already recorded in `docs/release-evidence.md` belongs to the earlier binaries and was still in progress when that file was written.
+The [two continuous tests](network-recovery.md#long-duration-checks) have separate start times, workloads and stop conditions. Neither has a completed 24-hour result in this record. The 512 MB guest, profile-count UI scaling, tunnel RSS, sustained saturation and long-term growth remain open.

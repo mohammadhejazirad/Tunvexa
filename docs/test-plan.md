@@ -14,13 +14,15 @@ A checked item represents a narrow development result. Every gate remains open u
 - [x] Test direct private HTTPS under an explicit per-source policy, server retries, cancellation, TLS failure, redirects, ETag and 304 metadata, expiry, a due watch, jitter and a 10,000-line input. Test a SOCKS endpoint that terminates TLS in the lab with a controlled DNS fixture.
 - [x] Import a Clash select group over HTTPS, and Base64, sing-box and Xray records through the CLI. Reach the lab HTTP proxy using the imported settings. Verify filtering, tags, cloning, replacement and isolated encrypted export.
 - [x] Fetch through a live VLESS session with a direct route prohibition and authoritative lab DNS. Reject a rebind to loopback, malformed update and stopped proxy. Verify vault bytes survive rejection.
-- [ ] Verify platform resolver changes, long-lived schedule behavior, URL rotation, advanced formats, provider semantics, file certificates, clipboard and unknown-field preservation.
+- [x] Exercise the X11 clipboard with xclip and Xvfb, explicit failures for absent display and oversized input, mixed import, v2rayN parser limits and redacted backup.
+- [ ] Verify platform resolver changes, long-lived schedule behavior, URL rotation, advanced formats, provider semantics, file certificates, other clipboard backends and unknown-field preservation.
 
 ## G2 — Data plane
 
 - [x] Transfer HTTPS requests through both local listeners and 26 upstream variants in the Linux IPv4 loopback lab. Verify 22 cases of UDP echo and 24 cases with an IPv6 origin. Include VLESS TLS and REALITY with and without Vision. Reject a wrong key, wrong credentials and certificate names. Stop the upstream and check that traffic fails.
 - [x] Require exact random 32 KiB HTTPS echoes over both listeners in all 26 cases. Repeat with the same ports on fresh workers. Validate optional Xray XHTTP over TLS and HTTP/2 including rejection and reconnection.
 - [x] Verify two native WireGuard sessions with a preshared key, counters, IPv4, IPv6, UDP and DNS.
+- [ ] Resolve or explicitly scope the intermittent stock sing-box Trojan HTTPUpgrade short read. Record both stock and patched lab peer results.
 - [ ] Test all mandatory combinations with IPv6, UDP, DNS location, certificate chains, additional REALITY and XTLS combinations, transport-specific options, endpoint changes, latency distributions and throughput. Exercise WireGuard egress where claimed and Xray-specific configurations.
 
 ## G3 — Portable proxy
@@ -35,6 +37,7 @@ A checked item represents a narrow development result. Every gate remains open u
 - [x] Use isolated Linux namespaces for 18 full or split cases, dual-stack traffic and IPv4 DNS routing policy, MTU, main table preservation, leak probes, custom-port SSH continuity and fresh logins. Restart workers and recheck payloads.
 - [x] Test watchdog timeout, EOF, management loss, gateway, address, policy, link and resolver drift, corrupt journal, watchdog death, repeated recovery and foreign nftables mutation. Repeat the network suite inside KVM and verify a live full tunnel after a brief deep sleep.
 - [x] Reboot an isolated VM during a confirmed TUN lease. Reject stale rollback and conflicting state. Verify unchanged archive bytes, fresh SSH and a new full data path in the original workspace.
+- [x] Authenticate journals with a private key. Exercise seven SIGKILL points, tamper refusal and repeated recovery followed by SSH checks.
 - [ ] Test least-privilege service installation, driver identity, default owner exclusivity, full and split policies, IPv4/IPv6, MTU, endpoint exclusion, management route discovery, DNS, firewall and leak read-back.
 - [ ] Confirm an independent rollback watchdog and owner-aware recovery across SSH loss, stale generation, concurrent changes, crash, suspend, reboot, interface change and failed reconnect. Use disposable VMs with out-of-band consoles. Never test route replacement on an unmanaged remote host.
 
