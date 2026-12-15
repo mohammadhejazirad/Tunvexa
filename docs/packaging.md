@@ -6,6 +6,8 @@ All outputs are unsigned development artifacts. See [byte counts and SHA-256 val
 
 After building the archives, MSI and AppImage into the same private output directory, run `python3 scripts/package-report.py "$out"`. The [checker](../scripts/package-report.py) requires exactly 18 artifacts across the three directories, plus sizes.json and SHA256SUMS in each. Redirect output outside those directories. This keeps unrelated files out of the workflow upload. The checker verifies field names, targets, regular files, byte counts, SHA-256 digests and the ordered checksum lists. The 50,000,000-byte limit applies to packages and recorded payloads. The AppImage calculation includes its runtime. Run with `--base-only` for the 14 outputs of `make package`. Run `python3 scripts/package_report_test.py "$out"` for negative cases. These checks cover local build consistency. Publisher authentication remains a separate release requirement.
 
+The [distribution tables](release-process.md) combine Linux, Windows and macOS builds. Use `sh scripts/appimage-inputs.sh "$inputs"` with a new private directory to retrieve the pinned runtime files. The AppImage builder checks both runtime signatures and every pinned input before use. The release workflow requires signed production outputs separately.
+
 ## Base artifacts
 
 Run `make package` on Linux amd64 with Go 1.27.5, Make, Python 3.12 or newer, libarchive, dpkg and zstd. Leave Python assertions enabled. nFPM v2.49.2 comes through the Go module checksum mechanism. The command builds all six target pairs and writes the following under the private output directory.
