@@ -20,6 +20,9 @@ import uuid
 HERE = Path(__file__).resolve()
 NS = "/proc/self/ns/net"
 CLIENT, PEER = "192.0.2.1", "192.0.2.2"
+# The public-address policy must be exercised without Internet access. The
+# provider address belongs only to lo inside the detached server namespace.
+PROVIDER = "93.184.216.34"
 A, AAAA, DNS = "198.18.1.10", "2001:db8:1::10", "198.18.0.53"
 
 
@@ -38,7 +41,17 @@ def until(test):
 
 def serve(root):
     class Handler(http.server.BaseHTTPRequestHandler):
+        def do_HEAD(self):
+            self.send_response(204)
+            self.end_headers()
+
         def do_GET(self):
+            if self.server.server_address[0] == PROVIDER:
+                assert self.client_address[0] == PROVIDER
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write((root / "subscription").read_bytes())
+                return
             self.send_response(200)
             self.end_headers()
             self.wfile.write((root / "body").read_bytes())
@@ -48,7 +61,7 @@ def serve(root):
 
     ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     ctx.load_cert_chain(root / "cert", root / "key")
-    for address, family in ((A, socket.AF_INET), (AAAA, socket.AF_INET6)):
+    for address, family in ((A, socket.AF_INET), (AAAA, socket.AF_INET6), (PROVIDER, socket.AF_INET)):
         class TCP(http.server.ThreadingHTTPServer):
             address_family = family
         server = TCP((address, 18443), Handler)
@@ -61,6 +74,16 @@ def serve(root):
             while True:
                 data, peer = sock.recvfrom(2000)
                 if port == 53:
+                    if data[12:].startswith(b"\x04feed\x04test\0"):
+                        name = data[12:27]
+                        if name[-4:] == b"\0\x01\0\x01":
+                            ip = "127.0.0.1" if (root / "rebind").exists() else PROVIDER
+                            answer = data[:2] + bytes.fromhex("85800001000100000000") + name
+                            answer += bytes.fromhex("c00c00010001000000000004") + socket.inet_aton(ip)
+                        else:
+                            answer = data[:2] + bytes.fromhex("85800001000000000000") + name
+                        sock.sendto(answer, peer)
+                        continue
                     if data[12:] != b"\x05probe\x04test\0\0\x01\0\x01":
                         continue
                     data = data[:2] + bytes.fromhex("81800001000100000000") + data[12:]
@@ -295,7 +318,7 @@ def run(out, root, children):
     for dev in ("lo", "server"):
         check(*ns, "ip", "link", "set", dev, "up")
     check(*ns, "ip", "addr", "add", PEER + "/24", "dev", "server")
-    for addr in [A + "/32", DNS + "/32", AAAA + "/128"]:
+    for addr in [A + "/32", DNS + "/32", AAAA + "/128", PROVIDER + "/32"]:
         check(*ns, "ip", "addr", "add", addr, "dev", "lo")
     ip("-6", "addr", "add", "2001:db8:2::1/64", "dev", "tvxlab", "nodad")
     check(*ns, "ip", "-6", "addr", "add", "2001:db8:2::2/64", "dev", "server", "nodad")
@@ -303,7 +326,7 @@ def run(out, root, children):
     nft("add", "table", "inet", "unrelated")
     check("ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-f", root / "identity")
     check("openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048", "-subj", "/CN=probe.test",
-          "-addext", f"subjectAltName=IP:{A},IP:{AAAA}", "-days", "1",
+          "-addext", f"subjectAltName=IP:{A},IP:{AAAA},DNS:feed.test", "-days", "1",
           "-keyout", "key", "-out", "cert", stderr=sp.DEVNULL)
     (root / "body").write_bytes(secrets.token_bytes(32768))
     start(*ns, sys.executable, HERE, "serve", root)
@@ -344,6 +367,54 @@ def run(out, root, children):
     peer.stdin.write(json.dumps(config).encode())
     peer.stdin.close()
     until(lambda: b":14443" in check(*ns, "ss", "-Hltn"))
+
+    # Exercise a real HTTPS subscription via the verified VLESS worker.
+    # Prohibit direct TCP to the provider and ensure both networks have no
+    # uplink. Only the server namespace can actually reach the provider.
+    assert {name for _, name in socket.if_nameindex()} == {"lo", "tvxlab"}
+    assert not check(*ns, "ip", "route", "show", "default")
+    ip("route", "add", "prohibit", PROVIDER + "/32")
+    workspace = root / "sub-vault"
+    password_file = root / "sub-passphrase"
+    password_file.write_text(secrets.token_hex(24))
+    client = ["setpriv", "--ambient-caps=-all", "--inh-caps=-all", "--no-new-privs",
+              out / "tunvexa", "--data-dir", workspace, "--passphrase-file", password_file, "--json"]
+    env = dict(os.environ, SSL_CERT_FILE=str(root / "cert"), GODEBUG="netdns=go")
+    token = secrets.token_hex(24)
+
+    def cli(*words, data=b"", success=True):
+        result = sp.run([*client, *words], input=data, capture_output=True, timeout=14, env=env)
+        assert not result.stderr and token.encode() not in result.stdout and identity.encode() not in result.stdout
+        info = json.loads(result.stdout)
+        assert info["ok"] == success and (result.returncode == 0) == success, (words[0], info.get("error"))
+        return info["data"]
+
+    uri = f"vless://{identity}@{PEER}:14443".encode()
+    cli("profiles", "import", "--stdin", data=uri)
+    identifier = cli("profiles", "list")[0]["id"]
+    feed = root / "subscription"
+    feed.write_bytes(uri + b"#Provider")
+    process = start(*client, "run", "--profile", identifier, "--probe", f"https://{A}:18443/",
+                    env=env, stdout=sp.DEVNULL, stderr=sp.DEVNULL)
+    until(lambda: cli("status")["state"] == "Connected")
+    url = f"https://feed.test:18443/subscription?token={token}".encode()
+    source = cli("subs", "add", "--name", "Isolated", "--via-proxy", "--stdin", data=url)["source_id"]
+    assert cli("subs", "show", source)["name"] == "Isolated"
+    before = (workspace / "profiles.vault").read_bytes()
+    feed.write_bytes(b"corrupted")
+    cli("subs", "refresh", source, "--via-proxy", success=False)
+    assert (workspace / "profiles.vault").read_bytes() == before
+    feed.write_bytes(uri)
+    (root / "rebind").touch()
+    cli("subs", "refresh", source, "--via-proxy", success=False)
+    assert (workspace / "profiles.vault").read_bytes() == before
+    (root / "rebind").unlink()
+    cli("subs", "refresh", source, "--via-proxy")
+    cli("disconnect")
+    assert process.wait(timeout=6) == 0
+    cli("subs", "refresh", source, "--via-proxy", success=False)
+    ip("route", "del", "prohibit", PROVIDER + "/32")
+    print("PASS HTTPS subscription via live VLESS, authoritative DNS change, rejected corruption and proxy loss", flush=True)
 
     def snapshot():
         return (ip("-j", "-4", "rule"), ip("-j", "-6", "rule"), ip("-j", "-4", "route", "show", "table", "main"),

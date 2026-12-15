@@ -23,9 +23,9 @@ files = {
     "sbom.cdx.json": out / "sbom.cdx.json",
     "LICENSE": Path("LICENSE"),
     "NOTICE": Path("NOTICE"),
+    "README.md": Path("README.md"),
     "README.fa.md": Path("README.fa.md"),
     "GPL-3.0.txt": Path("docs/licenses/GPL-3.0.txt"),
-    "README.md": Path("README.md"),
 }
 sizes = {name: path.stat().st_size for name, path in files.items()}
 base = sum(sizes.values())

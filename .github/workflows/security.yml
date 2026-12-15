@@ -12,6 +12,7 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803
         with:
           persist-credentials: false
+          fetch-depth: 0
       - uses: actions/setup-go@924ae3a1cded613372ab5595356fb5720e22ba16
         with:
           go-version: '1.27.5'
@@ -23,5 +24,17 @@ jobs:
             tools/xray/go.sum
       - name: Run static analysis and scan for secrets
         run: make audit OUT="$RUNNER_TEMP/build"
+      - name: Check Git history for secrets
+        run: '"$RUNNER_TEMP/build/gitleaks" git --redact --no-banner .'
       - name: Check published Go vulnerability data
-        run: make scan xray-scan OUT="$RUNNER_TEMP/build"
+        run: make scan offline-xray OUT="$RUNNER_TEMP/build"
+
+      - name: Retain the verified optional lab bundle
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: internal-xray-${{ github.sha }}
+          path: ${{ runner.temp }}/build/optional-xray/
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

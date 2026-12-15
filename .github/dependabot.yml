@@ -1,7 +1,7 @@
 version: 2
 updates:
   - package-ecosystem: gomod
-    directories: ["/", "/tools/core"]
+    directories: ["/", "/tools/core", "/tools/xray"]
     schedule:
       interval: weekly
   - package-ecosystem: github-actions

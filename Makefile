@@ -117,3 +117,8 @@ xray-scan: xray
 	GOBIN="$(abspath $(OUT))" go install golang.org/x/vuln/cmd/govulncheck@v1.11.0
 	cd tools/xray && GOWORK=off CGO_ENABLED=0 PATH="$$(go env GOROOT)/bin:$$PATH" "$(abspath $(OUT))/govulncheck" github.com/xtls/xray-core/main
 	"$(OUT)/govulncheck" -mode=binary "$(abspath $(OUT))/tunvexa-xray"
+
+.PHONY: offline-xray
+offline-xray: xray-scan
+	python3 scripts/optional-xray.py "$(OUT)"
+	cd "$(OUT)/optional-xray" && sha256sum --check SHA256SUMS

@@ -12,9 +12,10 @@ import tempfile
 artifacts = Path(sys.argv[2]).absolute()
 oc = artifacts / "oc/usr"
 kernel = artifacts / "kernel/boot/vmlinuz-7.0.0-48-generic"
+account_binary = oc / "bin/ocpasswd"
 pins = {
     kernel: "f913bd9c704ac8a5fc7f06603d8edc5f93714e9ebadade2a846c4cb0beb410a3",
-    oc / "bin/ocpasswd": "9ea5be4fb6842c8efc295bfd7fd175316c08a014d268e583922da6cb080d49ec",
+    account_binary: "9ea5be4fb6842c8efc295bfd7fd175316c08a014d268e583922da6cb080d49ec",
     oc / "sbin/ocserv": "ce92ee26abd1914d8c5e84b1c6513a45e624357b3890bd16f13badd230e72f74",
     oc / "sbin/ocserv-worker": "47db28b81ecf754ffdb07025afb3861318cf90ba49a3f711a1339101d70e76c8",
     Path("/usr/sbin/openconnect"): "bbb9f251b871b641a27f5138bd1a63fff379dac802f3a0c54c1eb810adc0463d",
@@ -53,7 +54,7 @@ with tempfile.TemporaryDirectory() as work:
     (root / "veth.ko").write_bytes(sp.check_output(["zstd", "-dc", "/lib/modules/7.0.0-48-generic/kernel/drivers/net/veth.ko.zst"]))
     password = secrets.token_hex(18)
     (root / "credential").write_text(password)
-    sp.run([oc / "bin/ocpasswd", "-c", root / "pass", "-g", "Lab", "tester"],
+    sp.run([account_binary, "-c", root / "pass", "-g", "Lab", "tester"],
            input=(password + "\n" + password + "\n").encode(), env=env, check=True)
     sp.run(["openssl", "req", "-x509", "-nodes", "-newkey", "rsa:2048", "-subj", "/CN=lab",
             "-addext", "subjectAltName=IP:192.0.2.2", "-days", "1", "-keyout", "key", "-out", "cert"],
