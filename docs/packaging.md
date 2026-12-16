@@ -8,6 +8,12 @@ After building the archives, MSI and AppImage into the same private output direc
 
 The [distribution tables](release-process.md) combine Linux, Windows and macOS builds. Use `sh scripts/appimage-inputs.sh "$inputs"` with a new private directory to retrieve the pinned runtime files. The AppImage builder checks both runtime signatures and every pinned input before use. The release workflow requires signed production outputs separately.
 
+## Package reproducibility
+
+An independent download of all 20 files from [f3475ee](https://github.com/mohammadhejazirad/Tunvexa/actions/runs/49738751971) reproduced the hosted catalog. Comparing the 18 Linux-built files with the local inventory found identical archive, DEB, APK and Arch package hashes. RPM, MSI and AppImage hashes differed on both architectures. Both sets of RPM files verified against local staging, including modes. MSI extraction reproduced the same nine files. The AppImage runtime, extracted contents and launcher target matched. The PKGs require Apple tools and were outside this cross-builder comparison.
+
+The RPM headers recorded the local or runner hostname. The [packaging configuration](../packaging/linux/nfpm.yaml) now sets the reserved value build.tunvexa.invalid. CI queries that field and checks each RPM digest independently. Two local repacks were identical, and the isolated amd64 RPM install, revision upgrade, reinstall and removal passed again. A digest check does not authenticate a publisher. MSI database IDs, timestamps and tooling differed. Byte reproducibility for MSI, AppImage and PKG remains open.
+
 ## Base artifacts
 
 Run `make package` on Linux amd64 with Go 1.27.5, Make, Python 3.12 or newer, libarchive, dpkg and zstd. Leave Python assertions enabled. nFPM v2.49.2 comes through the Go module checksum mechanism. The command builds all six target pairs and writes the following under the private output directory.

@@ -10,6 +10,9 @@ description: Internal Tunvexa controller and isolated proxy worker for verificat
 homepage: https://github.com/mohammadhejazirad/Tunvexa
 license: "LicenseRef-PendingOwnerApproval"
 disable_globbing: true
+rpm:
+  # Keep workstation names and ephemeral runner identities out of RPM headers.
+  buildhost: build.tunvexa.invalid
 contents:
   - dst: /usr/lib/tunvexa
     type: dir

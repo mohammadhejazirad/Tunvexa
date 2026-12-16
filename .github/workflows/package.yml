@@ -30,6 +30,14 @@ jobs:
           sh scripts/appimage-inputs.sh "$RUNNER_TEMP/appimage-inputs"
       - name: Build, check contents and exercise isolated dpkg transactions
         run: make package OUT="$RUNNER_TEMP/build"
+      - name: Verify the build host and payload digests of both RPM packages
+        run: |
+          set -eu
+          for arch in x86_64 aarch64; do
+            file="$RUNNER_TEMP/build/packages/tunvexa-internal-0.0.0-2-$arch.rpm"
+            rpmkeys --dbpath "$RUNNER_TEMP/rpm-db" --checksig "$file"
+            test "$(rpm --dbpath "$RUNNER_TEMP/rpm-db" -qp --qf '%{BUILDHOST}' "$file")" = build.tunvexa.invalid
+          done
       - name: Build both MSI and AppImage architectures and verify all 18 packages
         run: |
           out="$RUNNER_TEMP/build"

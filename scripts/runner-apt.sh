@@ -6,7 +6,7 @@ test "${RUNNER_ENVIRONMENT:-}" = github-hosted
 test "${RUNNER_OS:-}" = Linux
 case "${1:-}" in
   desktop) set -- dbus-daemon dconf-cli dconf-service dconf-gsettings-backend libglib2.0-bin gsettings-desktop-schemas ;;
-  packaging) set -- msitools wixl squashfs-tools libarchive-tools zstd ;;
+  packaging) set -- rpm msitools wixl squashfs-tools libarchive-tools zstd ;;
   *) exit 2 ;;
 esac
 sources=/etc/apt/sources.list.d/ubuntu.sources
