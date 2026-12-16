@@ -19,9 +19,9 @@
   },
   "tunvexa-internal-0.0.0-2-x86_64.rpm": {
     "target": "linux-amd64",
-    "package": 14414802,
+    "package": 14414822,
     "payload": 35630111,
-    "sha256": "4c5316b6b0306e3659fff88ac82f7c281cba1c96cc5ee9ff108df8cdd8110317"
+    "sha256": "e1d74c93f2462bd8b91ac2a320f4706b8d6efff9b03e07025967b1445c666b3b"
   },
   "tunvexa-internal-0.0.0-2-x86_64.apk": {
     "target": "linux-amd64",
@@ -61,9 +61,9 @@
   },
   "tunvexa-internal-0.0.0-2-aarch64.rpm": {
     "target": "linux-arm64",
-    "package": 12987646,
+    "package": 12987666,
     "payload": 32857119,
-    "sha256": "61e3203ee5cc6e322c1afbb6c78f065f68b1fc8ad11cf8a2a12245537d38be8f"
+    "sha256": "1e3d24d22cd845d25f098b6296b54b43b9d1ebcccf28686d1bbfb67717d3bdd6"
   },
   "tunvexa-internal-0.0.0-2-aarch64.apk": {
     "target": "linux-arm64",

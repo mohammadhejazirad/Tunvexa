@@ -6,6 +6,25 @@ The first intended release is v1.0.0. Publication is blocked. The [repository re
 
 The development [CI workflow](../.github/workflows/ci.yml) calls test, integration, security, build and package jobs. [Packaging](../.github/workflows/package.yml) verifies 18 internal outputs on Linux and creates two unsigned Apple installer candidates on separate native runners. On main pushes the catalog job downloads the three groups again, validates all 20 files, and writes a Markdown inventory and JSON report to the job summary and artifacts. GitHub Releases has a flat asset list. The [catalog generator](../scripts/release_catalog.py) creates Linux, Windows and macOS tables in the release description, with separate columns for AMD64 and ARM64, package families and direct download links. Distribution labels indicate package format. Compatibility claims require [native evidence](compatibility.md).
 
+The internal catalog includes a combined SHA256SUMS. Download the three package artifacts and the catalog from the same successful main push into a new private directory. Use the exact run ID and full commit from that push. On Linux with GitHub CLI and GNU coreutils, verify the original layout before moving files.
+
+```sh
+set -eu
+sha=$(gh run view "$run" --json headSha,event,headBranch,conclusion --jq 'select(.event=="push" and .headBranch=="main" and .conclusion=="success") | .headSha')
+test "${#sha}" = 40
+dir=$(mktemp -d)
+gh run download "$run" -n "internal-packages-$sha" -D "$dir"
+for group in pkg-amd64 pkg-arm64 catalog; do
+  gh run download "$run" -n "internal-$group-$sha" -D "$dir/$group"
+done
+python3 scripts/package-report.py "$dir" --include-pkg --checksum-list "$dir/checked" > "$dir/checked.json"
+cmp "$dir/checked.json" "$dir/catalog/packages.json"
+cmp "$dir/checked" "$dir/catalog/SHA256SUMS"
+(cd "$dir" && sha256sum --strict --check checked)
+```
+
+Earlier catalogs without the combined list still support local generation from verified package directories. Skip only the comparison to the missing catalog list for those historical builds. These hashes check consistency and do not establish publisher identity.
+
 Reproduce the local preview in a private build directory using [the package instructions](packaging.md). After producing the 18 files, run the following.
 
 ```sh

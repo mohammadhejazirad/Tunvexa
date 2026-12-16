@@ -15,13 +15,13 @@ Every measured compressed base is below the 30 MB goal. All six executable pairs
 
 ## Internal archives and installers
 
-The [machine-readable manifest](package-sizes.json) lists the exact filenames, hashes and AppImage runtime sizes. Payload means the logical bytes of the extracted regular files. Installer database, filesystem overhead and peak staging space depend on the target. For AppImage, the runtime is part of the outer file. See [packaging tests](packaging.md).
+The RPM entries use a fixed build host in a repack of the same binaries. Two local builds produced identical RPM bytes and omitted the developer hostname. The [machine-readable manifest](package-sizes.json) lists the exact filenames, hashes and AppImage runtime sizes. Payload means the logical bytes of the extracted regular files. Installer database, filesystem overhead and peak staging space depend on the target. For AppImage, the runtime is part of the outer file. See [packaging tests](packaging.md).
 
 | Package | amd64 compressed | amd64 payload | arm64 compressed | arm64 payload |
 |---|---:|---:|---:|---:|
 | Linux .tar.gz | 13,786,020 | 35,629,867 | 12,385,173 | 32,856,875 |
 | Linux .deb | 14,033,798 | 35,630,111 | 12,667,660 | 32,857,119 |
-| Linux .rpm | 14,414,802 | 35,630,111 | 12,987,646 | 32,857,119 |
+| Linux .rpm | 14,414,822 | 35,630,111 | 12,987,666 | 32,857,119 |
 | Linux .apk | 14,563,487 | 35,630,565 | 13,097,012 | 32,857,573 |
 | Linux .pkg.tar.zst | 13,887,297 | 35,630,111 | 12,471,119 | 32,857,119 |
 | Linux .AppImage | 13,638,136 | 35,646,500 | 12,245,512 | 32,873,508 |

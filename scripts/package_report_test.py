@@ -22,9 +22,20 @@ with tempfile.TemporaryDirectory() as tmp:
             raise ValueError("unexpected verifier result")
 
     check(json.dumps(data), True)
+    combined = Path(tmp) / "combined"
+    command = [sys.executable, "scripts/package-report.py", tmp, "--base-only", "--checksum-list", combined]
+    subprocess.run(command, check=True, stdout=subprocess.DEVNULL)
+    expected = "".join(f"{data[n]['sha256']}  packages/{n}\n" for n in sorted(data)).encode()
+    if combined.read_bytes() != expected or subprocess.run(command, capture_output=True).returncode == 0:
+        raise ValueError("invalid combined checksums or overwrite")
+    subprocess.run(["sha256sum", "--check", "--strict", combined], cwd=tmp, check=True,
+                   stdout=subprocess.DEVNULL)
+    combined.unlink()
     unexpected = target / "unexpected.txt"
     unexpected.write_text("extra")
     check(json.dumps(data))
+    if subprocess.run(command, capture_output=True).returncode == 0 or combined.exists():
+        raise ValueError("combined checksums written for invalid inventory")
     unexpected.unlink()
     sums = target / "SHA256SUMS"
     original = sums.read_bytes()

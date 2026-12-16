@@ -30,6 +30,14 @@ jobs:
           sh scripts/appimage-inputs.sh "$RUNNER_TEMP/appimage-inputs"
       - name: Build, check contents and exercise isolated dpkg transactions
         run: make package OUT="$RUNNER_TEMP/build"
+      - name: Verify the build host and payload digests of both RPM packages
+        run: |
+          set -eu
+          for arch in x86_64 aarch64; do
+            file="$RUNNER_TEMP/build/packages/tunvexa-internal-0.0.0-2-$arch.rpm"
+            rpmkeys --dbpath "$RUNNER_TEMP/rpm-db" --checksig "$file"
+            test "$(rpm --dbpath "$RUNNER_TEMP/rpm-db" -qp --qf '%{BUILDHOST}' "$file")" = build.tunvexa.invalid
+          done
       - name: Build both MSI and AppImage architectures and verify all 18 packages
         run: |
           out="$RUNNER_TEMP/build"
@@ -169,7 +177,9 @@ jobs:
       - name: Recheck all downloaded files and group by platform and architecture
         run: |
           mkdir "$RUNNER_TEMP/catalog"
-          python3 scripts/package-report.py "$RUNNER_TEMP/bundle" --include-pkg > "$RUNNER_TEMP/catalog/packages.json"
+          python3 scripts/package-report.py "$RUNNER_TEMP/bundle" --include-pkg \
+            --checksum-list "$RUNNER_TEMP/catalog/SHA256SUMS" > "$RUNNER_TEMP/catalog/packages.json"
+          (cd "$RUNNER_TEMP/bundle" && sha256sum --strict --check "$RUNNER_TEMP/catalog/SHA256SUMS")
           python3 scripts/release_catalog.py "$RUNNER_TEMP/catalog/packages.json" --complete > "$RUNNER_TEMP/catalog/Downloads.md"
           cat "$RUNNER_TEMP/catalog/Downloads.md" >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
