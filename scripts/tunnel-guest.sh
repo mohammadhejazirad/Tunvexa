@@ -48,7 +48,7 @@ await_state() {
 }
 policy() {
     printf '{"Version":2,"UID":1000,"SSH":"%s","Policy":{"Endpoint":"192.0.2.2:%s","Carrier":"tcp","MTU":%s,"Include":%s,"Confirmation":%s},"Activation":{"Protocol":"%s","SNI":"peer.test","IPv4":"198.18.1.10:18443","IPv6":"[2001:db8:1::10]:18443"}}' \
-        "$SSH_CONNECTION" "$upstream" "$1" "$routes" "$2" "$proto" >"$state/policy.json"
+        "$SSH_CONNECTION" "$upstream" "$1" "$routes" "$2" "$proto" >/etc/tunvexa-network/policy.json
 }
 review() {
     cli connect "$id" --mode tunnel --daemon --dry-run
@@ -186,7 +186,7 @@ extra_tunnels() {
         echo "TVX_SYSTEMD_EXTRA_$label"
         cli profiles edit "$id" --stdin --yes </root/"$label" >/dev/null
         printf '{"Version":2,"UID":1000,"SSH":"%s","Policy":{"Endpoint":"192.0.2.2:%s","Carrier":"%s","MTU":1400,"Include":null,"Confirmation":0},"Activation":%s}' \
-            "$SSH_CONNECTION" "$port" "$carrier" "$activation" >"$state/policy.json"
+            "$SSH_CONNECTION" "$port" "$carrier" "$activation" >/etc/tunvexa-network/policy.json
         report=$(review) || { echo "$report"; exit 1; }
         echo "$report" | grep -Fq "carrier $carrier."
         plan=$(echo "$report" | sed -n 's/.*"plan_id":"\([0-9a-f]*\)".*/\1/p')

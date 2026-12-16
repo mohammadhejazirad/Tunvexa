@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"encoding/json"
 	"errors"
+	"io"
 	"net"
 	"os"
 	"path/filepath"
@@ -28,7 +29,9 @@ type guardConfig struct {
 
 var denied = domain.Fail(domain.Permission, "Network service authorization failed.")
 
-func readGuardConfig(dir string) (guardConfig, error) {
+// Only the standalone namespace coordinator uses a private v1 policy in
+// its working directory. Installed service modes have no fallback to it.
+func readGuardConfig(dir, mode string) (guardConfig, error) {
 	var c guardConfig
 	canonical, err := filepath.EvalSymlinks(dir)
 	var st unix.Stat_t
@@ -36,7 +39,21 @@ func readGuardConfig(dir string) (guardConfig, error) {
 		st.Mode != unix.S_IFDIR|0700 || st.Uid != uint32(os.Geteuid()) {
 		return c, denied
 	}
-	data, err := storage.ReadPrivate(filepath.Join(dir, "policy.json"), 8192)
+	var data []byte
+	switch mode {
+	case "--system-recovery", "--approved-tunnel":
+		if dir != "/var/lib/tunvexa-network" || os.Getegid() == 0 {
+			return c, denied
+		}
+		data, err = readSystemPolicy()
+	case "", "--recovery-only":
+		if dir == "/var/lib/tunvexa-network" {
+			return c, denied
+		}
+		data, err = storage.ReadPrivate(filepath.Join(dir, "policy.json"), 8192)
+	default:
+		return c, denied
+	}
 	if err != nil || json.Unmarshal(data, &c) != nil {
 		return c, denied
 	}
@@ -51,6 +68,44 @@ func readGuardConfig(dir string) (guardConfig, error) {
 		return c, denied
 	}
 	return c, nil
+}
+
+// Pin each path component before opening its child. A compromised helper
+// account can update its lease journal but cannot rewrite its authority.
+func readSystemPolicy() ([]byte, error) {
+	const flags = unix.O_CLOEXEC | unix.O_NOFOLLOW | unix.O_RDONLY | unix.O_NONBLOCK
+	var st unix.Stat_t
+	etc, err := unix.Open("/etc", flags|unix.O_DIRECTORY, 0)
+	if err != nil {
+		return nil, denied
+	}
+	defer unix.Close(etc)
+	if unix.Fstat(etc, &st) != nil || st.Uid != 0 || st.Mode&0022 != 0 {
+		return nil, denied
+	}
+	dir, err := unix.Openat(etc, "tunvexa-network", flags|unix.O_DIRECTORY, 0)
+	if err != nil {
+		return nil, denied
+	}
+	defer unix.Close(dir)
+	gid := uint32(os.Getegid())
+	if unix.Fstat(dir, &st) != nil || st.Uid != 0 || st.Gid != gid || st.Mode != unix.S_IFDIR|0750 {
+		return nil, denied
+	}
+	fd, err := unix.Openat(dir, "policy.json", flags, 0)
+	if err != nil {
+		return nil, denied
+	}
+	f := os.NewFile(uintptr(fd), "policy.json")
+	defer f.Close()
+	if unix.Fstat(fd, &st) != nil || st.Uid != 0 || st.Gid != gid || st.Mode != unix.S_IFREG|0640 || st.Nlink != 1 || st.Size <= 0 || st.Size > 8192 {
+		return nil, denied
+	}
+	data, err := io.ReadAll(io.LimitReader(f, 8193))
+	if err != nil || int64(len(data)) != st.Size {
+		return nil, denied
+	}
+	return data, nil
 }
 
 type guardChannel struct {
@@ -132,7 +187,7 @@ func (c *guardChannel) receive() (byte, error) {
 // listened on. Its bind reserves a single owner per network namespace even
 // when independent service instances have different working directories.
 func ServeGuard(ctx context.Context, dir string, socket *os.File, mode string) error {
-	cfg, err := readGuardConfig(dir)
+	cfg, err := readGuardConfig(dir, mode)
 	if err != nil {
 		return err
 	}
