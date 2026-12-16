@@ -143,7 +143,7 @@ func TestRotateSourcePrivacy(t *testing.T) {
 	m.list.Subscriptions = []domain.Subscription{{ID: "source", Name: "Office", ViaProxy: true}}
 	key(&m, 'e')
 	if m.field != confirmURL || !strings.Contains(m.View().Content, "Verified proxy / Office") {
-		t.Fatal("missing route review",m.field,m.View().Content)
+		t.Fatal("missing route review", m.field, m.View().Content)
 	}
 	m.input.SetValue("cancel")
 	if m.submit() != nil || m.field != "" {
