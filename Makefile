@@ -221,5 +221,5 @@ trojan-network: build
 .PHONY: provision
 provision: helper
 	umask 077 && CGO_ENABLED=0 go build -trimpath -mod=readonly -buildvcs=false -ldflags="-s -w" -o "$(OUT)/tunvexa-provision" ./cmd/tunvexa-provision
-	install -m 0644 packaging/linux/systemd/tunvexa-network.socket packaging/linux/systemd/tunvexa-network@.service "$(OUT)/"
+	install -m 0644 packaging/linux/systemd/tunvexa-sysusers.conf packaging/linux/systemd/tunvexa-network.socket packaging/linux/systemd/tunvexa-network@.service "$(OUT)/"
 	TUNVEXA_CHECK_HELPER="$(abspath $(OUT))/tunvexa-helper" go test -count=1 ./cmd/tunvexa-provision

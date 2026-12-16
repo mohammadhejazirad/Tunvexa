@@ -25,11 +25,11 @@ while [ "$(readlink /proc/$holder/ns/net)" = "$TVX_OUTSIDE" ]; do
 done
 ns() { /usr/bin/nsenter -t "$holder" -n "$@"; }
 service() {
-    ns /usr/bin/setpriv --reuid=1002 --regid=1002 --clear-groups --no-new-privs \
+    ns /usr/bin/setpriv --reuid="$netuid" --regid="$netgid" --clear-groups --no-new-privs \
         --ambient-caps=-all,+net_admin --inh-caps=-all,+net_admin --bounding-set=-all,+net_admin "$@"
 }
 recover() {
-    /usr/bin/setpriv --reuid=1000 --regid=1000 --groups=1003 --no-new-privs /lab/tunvexa recover --yes --json
+    /usr/bin/setpriv --reuid=1000 --regid=1000 --groups="$controlgid" --no-new-privs /lab/tunvexa recover --yes --json
 }
 /usr/bin/ip link add management type veth peer name tvxlab
 /usr/bin/ip link set tvxlab netns "$holder"
@@ -55,7 +55,7 @@ systemctl daemon-reload
 ssh-keygen -q -t ed25519 -N '' -f /run/lab-key
 cp /run/lab-key.pub "$state/identity.pub"
 chmod 644 "$state/identity.pub"
-ns /usr/bin/setpriv --reuid=1002 --regid=1002 --clear-groups --no-new-privs /lab/network.test -test.run='^TestNamespaceSSH$' &
+ns /usr/bin/setpriv --reuid="$netuid" --regid="$netgid" --clear-groups --no-new-privs /lab/network.test -test.run='^TestNamespaceSSH$' &
 i=0
 while [ ! -s "$state/known_hosts" ]; do
     i=$((i+1))

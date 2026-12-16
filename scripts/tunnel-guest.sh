@@ -16,7 +16,7 @@ remote=$!
 origin=$!
 app=/home/lab/.local/lib/tunvexa/tunvexa
 as_user() {
-    ns /usr/bin/setpriv --reuid=1000 --regid=1000 --groups=1003 --no-new-privs "$@"
+    ns /usr/bin/setpriv --reuid=1000 --regid=1000 --groups="$controlgid" --no-new-privs "$@"
 }
 as_user /lab/tunvexa install --user --yes >/dev/null
 cli() {
@@ -245,7 +245,7 @@ for proto in vless vmess; do
         grep -q '^CapEff:[[:space:]]*0000000000000000$' /proc/"$daemon"/status
         grep -q 'tunvexad.service' /proc/"$daemon"/cgroup
     else
-        /usr/bin/nsenter -t "$holder" -n /usr/bin/setpriv --reuid=1000 --regid=1000 --groups=1003 --no-new-privs \
+        /usr/bin/nsenter -t "$holder" -n /usr/bin/setpriv --reuid=1000 --regid=1000 --groups="$controlgid" --no-new-privs \
             "$app" daemon run --data-dir "$vault" &
         daemon=$!
     fi

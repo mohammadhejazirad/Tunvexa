@@ -78,7 +78,22 @@ The installer retains profiles, passphrase files, backups and shared parent dire
 
 The separate [Go provisioning command](../cmd/tunvexa-provision/main_linux.go) is for an administrator in a disposable systemd guest. The standard user installer never starts it. Run `make provision` to build the files from the reviewed checkout. Use `make systemd-vm LAB_KERNEL="$kernel"` for the full isolated test. The VM boots without an external NIC and has separate operator, user and helper identities.
 
-The provisioning input directory must be separate from the destinations. It and all its ancestors must be root-owned without group or public write access. In the guest the administrator stages tunvexa-provision and tunvexa-helper as root:root 0755, and tunvexa-network.socket and tunvexa-network@.service as root:root 0644. The build directory under a developer account does not qualify. Only a trusted administrator should stage an independently approved build. The program checks exact SHA-256 pins for the helper and both units. No release signature is available for this development build.
+The provisioning input directory must be separate from the destinations. It and all its ancestors must be root-owned without group or public write access. In the guest the administrator stages tunvexa-provision and tunvexa-helper as root:root 0755, and tunvexa-sysusers.conf, tunvexa-network.socket and tunvexa-network@.service as root:root 0644. The build directory under a developer account does not qualify. Only a trusted administrator should stage an independently approved build. The program checks exact SHA-256 pins for the helper and both units. No release signature is available for this development build.
+
+### Service identities in the guest
+
+Use only a disposable guest with local account resolution. Check that the names tunvexa-net and tunvexa-control are unclaimed. Review the [sysusers declaration](../packaging/linux/systemd/tunvexa-sysusers.conf) from the trusted checkout. Its SHA-256 is `4f91f043c00d9346b89c27ae07e287641a8782f76866e3cdf1807abd73a23671`. The administrator runs these commands in the trusted staging directory. The second command writes the system account databases.
+
+```sh
+systemd-sysusers --dry-run "$PWD/tunvexa-sysusers.conf"
+systemd-sysusers "$PWD/tunvexa-sysusers.conf"
+```
+
+The service gets an automatically allocated ID, a private group, a locked password and a nologin shell on fresh creation. Verify the lock and review group assignments separately before installation. The control group starts empty. An administrator must separately authorize each client through membership and the matching policy UID. The guest enrolls only its test user. No account is deleted during file removal, which prevents unintentional ID reuse for retained state.
+
+The [installation check](../cmd/tunvexa-provision/identity_linux.go) reads local passwd and group records. It rejects missing or shared service IDs, other members of the service group, additional groups for the service, a primary control group or an unexpected home or shell. It does not inspect password hashes or check directory services. Do not rely on these checks for LDAP or other external identities.
+
+### Inactive files
 
 The four invocations below describe the guest file transactions. Run the first pair before a trial and the second after stopping the socket and verifying recovery. Keep the original inputs for removal.
 
@@ -89,6 +104,6 @@ The four invocations below describe the guest file transactions. Run the first p
 ./tunvexa-provision uninstall --yes
 ```
 
-The program writes /usr/libexec/tunvexa-helper, the two inactive units under /etc/systemd/system and a private ownership marker. It does not create accounts, load the units into PID 1, create a policy or start the socket. The test guest separately provisions tunvexa-net and tunvexa-control and a [root-owned policy](network-recovery.md#recovery-service). The installed unit only accepts recovery. Managed activation still requires an administrator-controlled policy and separate service configuration in the VM.
+The program writes /usr/libexec/tunvexa-helper, the two inactive units under /etc/systemd/system and a private ownership marker. It does not create accounts, load the units into PID 1, create a policy or start the socket. The test guest separately provisions a [root-owned policy](network-recovery.md#recovery-service). The installed unit only accepts recovery. Managed activation still requires an administrator-controlled policy and separate service configuration in the VM.
 
 Existing conflicting files, an active listener, an enabled unit link in the checked paths or a recovery journal block changes. The command rolls back ordinary file-operation failures. Interrupted partial installs require administrator inspection. Removal preserves policy, network state and user data. Power-loss recovery during provisioning, packaging with a production signature, service upgrades and unattended enrollment remain unqualified.
