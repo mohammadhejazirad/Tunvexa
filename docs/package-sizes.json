@@ -1,112 +1,112 @@
 {
   "internal-linux-amd64.tar.gz": {
     "target": "linux-amd64",
-    "package": 13782568,
-    "payload": 35625771,
-    "sha256": "54a7a33a12572e417627fcd95ef71c27f1243abc416914c2da2dd0d4f040cf3e"
+    "package": 13786020,
+    "payload": 35629867,
+    "sha256": "79698b830ad650cc7e8fc6d6b654dde1e40082dab7cb244ee07a3c43fe68a065"
   },
   "internal-darwin-amd64.tar.gz": {
     "target": "darwin-amd64",
-    "package": 13262013,
-    "payload": 34440999,
-    "sha256": "f2a9bae174dfba854a8a0bdaab467df55364dc0b8cc3ea5b8d0f32d0868def4d"
+    "package": 13265690,
+    "payload": 34449207,
+    "sha256": "2ac8b7b3c099e19111ed9d88fb637664b58ec9e282a718874ed40419a8ec431e"
   },
   "internal-windows-amd64.zip": {
     "target": "windows-amd64",
-    "package": 13675280,
-    "payload": 35194513,
-    "sha256": "621c50037440c6a0694373172deac9ad3f2109cfacad253decb536850feef0ef"
+    "package": 13680301,
+    "payload": 35203217,
+    "sha256": "5a3f96bfd40a80141867441af08634f7622d2cc10226c00cbcf8a146030a43b1"
   },
   "tunvexa-internal-0.0.0-2-x86_64.rpm": {
     "target": "linux-amd64",
-    "package": 14412187,
-    "payload": 35626015,
-    "sha256": "5f104ddc88437f147d4b0c8cff0d3bd82eeb8d53dab2335882915c114d4ff826"
+    "package": 14414802,
+    "payload": 35630111,
+    "sha256": "4c5316b6b0306e3659fff88ac82f7c281cba1c96cc5ee9ff108df8cdd8110317"
   },
   "tunvexa-internal-0.0.0-2-x86_64.apk": {
     "target": "linux-amd64",
-    "package": 14559466,
-    "payload": 35626469,
-    "sha256": "3259fce64a0b4dc4670777211fb8ad90b1eeab87685519579c2ffc21c5b3aaf1"
+    "package": 14563487,
+    "payload": 35630565,
+    "sha256": "c549b86812a42d4faa583fbaf1f3de0f88e5b0d0c5c8a93195c6b39231cebf60"
   },
   "tunvexa-internal-0.0.0-2-x86_64.pkg.tar.zst": {
     "target": "linux-amd64",
-    "package": 13886153,
-    "payload": 35626015,
-    "sha256": "e6f5c8d46f09c05eec659aeee1b32f8e6c60816c9d933e6ca971dc6217b8c268"
+    "package": 13887297,
+    "payload": 35630111,
+    "sha256": "48017cfc4f79feeec992533ea4666eeea658099dcfe85e8450204700334d228b"
   },
   "tunvexa-internal-0.0.0-2-amd64.deb": {
     "target": "linux-amd64",
-    "package": 14028854,
-    "payload": 35626015,
-    "sha256": "95cf82ecbff6f357dec8f4236de610541a24a513ba7d7f4ed3bfeb4e45c3c1ad"
+    "package": 14033798,
+    "payload": 35630111,
+    "sha256": "2c864fed41684ab37e2399427983a11409bb5b1924d45a2e78601f4fb37bd3db"
   },
   "internal-linux-arm64.tar.gz": {
     "target": "linux-arm64",
-    "package": 12381033,
+    "package": 12385173,
     "payload": 32856875,
-    "sha256": "6a53d725dad2ec8c2d16862a52c3aa6907c2e18838305917184b6073d3867551"
+    "sha256": "0473a314d8968be782dcccf9b78edc5e3c85b55a6c291da5aadf71af95c813d4"
   },
   "internal-darwin-arm64.tar.gz": {
     "target": "darwin-arm64",
-    "package": 12193184,
-    "payload": 31911995,
-    "sha256": "f99089296dc51b6092ec9e5560a24bb2e276f0a03cd9f729a64a401edc62c6dc"
+    "package": 12196570,
+    "payload": 31912011,
+    "sha256": "79f7c4b40188acc327ebdf9b1726d08de9b3e8c8ce5b4d47ebee0e85befee86c"
   },
   "internal-windows-arm64.zip": {
     "target": "windows-arm64",
-    "package": 12013406,
-    "payload": 31647889,
-    "sha256": "1981e153ed65a916f083a465be9af5c14b2e40775e771d545a5271f68744d37b"
+    "package": 12015782,
+    "payload": 31654545,
+    "sha256": "132ac36425ca9a2d477bce69c7fa9500df737e753805583223ac13e6aee0d086"
   },
   "tunvexa-internal-0.0.0-2-aarch64.rpm": {
     "target": "linux-arm64",
-    "package": 12985046,
+    "package": 12987646,
     "payload": 32857119,
-    "sha256": "5bd864b445b54c623edddf10afd8bca3ec4e27f27b70185b5b7bf7673a149629"
+    "sha256": "61e3203ee5cc6e322c1afbb6c78f065f68b1fc8ad11cf8a2a12245537d38be8f"
   },
   "tunvexa-internal-0.0.0-2-aarch64.apk": {
     "target": "linux-arm64",
-    "package": 13093976,
+    "package": 13097012,
     "payload": 32857573,
-    "sha256": "3ef2b0b84a62be90b1ef3bb9376bc14c8d64e5039298f2d9c885d0b9f44ca933"
+    "sha256": "930b97970bb9b98eda294fc91ba3890b8d7c86ac13f79862c9d865e6730ed7bc"
   },
   "tunvexa-internal-0.0.0-2-aarch64.pkg.tar.zst": {
     "target": "linux-arm64",
-    "package": 12468477,
+    "package": 12471119,
     "payload": 32857119,
-    "sha256": "d2a80f7da8d416e78b8cd579f3fba506743a3a24253e54199a5bdb9fe7cbc46e"
+    "sha256": "e2b53cda2cf582b69dacf3cd7ec0f165a183adda73fec79ed7cad2c68bb86823"
   },
   "tunvexa-internal-0.0.0-2-arm64.deb": {
     "target": "linux-arm64",
-    "package": 12666054,
+    "package": 12667660,
     "payload": 32857119,
-    "sha256": "d7846e0ff23338371224565fa6659d77110eca8c74ff61e54d6732efc3fd6560"
+    "sha256": "70d28c1e6d5ec91f300307fd1714abd278a237b901761f83d76eda1b5ce7df40"
   },
   "internal-windows-amd64.msi": {
-    "package": 14345728,
-    "payload": 35194513,
-    "sha256": "4691c0de9deac51c2a54bc300a48cf4300a74242ccd8c16ceedcb7f42f7a9329",
+    "package": 14346240,
+    "payload": 35203217,
+    "sha256": "731b68378b9ee8054af2b3181addefd1e0cf15881932d95ace7db628fe57f4ff",
     "target": "windows-amd64"
   },
   "internal-windows-arm64.msi": {
-    "package": 12653056,
-    "payload": 31647889,
-    "sha256": "12e3add3e50329606379f9246fdff2720434b9b0ff7221664b7cac4763578328",
+    "package": 12642816,
+    "payload": 31654545,
+    "sha256": "23308a66d6d1925c2405030db46546e15d3239f438eefa05a6c31626b5e3709c",
     "target": "windows-arm64"
   },
   "internal-linux-amd64.AppImage": {
-    "package": 13629944,
-    "payload": 35642404,
+    "package": 13638136,
+    "payload": 35646500,
     "runtime": 944632,
-    "sha256": "548e8896329fc8386662d84fc8ff046bbd240aa47b423f72bdaf19cbafc72bdb",
+    "sha256": "9e79beaf78f5df56e473176ab3b85d30bdb228624aeb1481a4ca3c93c7c6695f",
     "target": "linux-amd64"
   },
   "internal-linux-arm64.AppImage": {
-    "package": 12241416,
+    "package": 12245512,
     "payload": 32873508,
     "runtime": 936456,
-    "sha256": "8b696a88d2b5248f880a3092c447ec9cf7b7525f8d62370a9891912d725816de",
+    "sha256": "c271e4c3b35929cc2eaf530d600363f6d1eb5a9a6a5b379ad875921a56fc9f73",
     "target": "linux-arm64"
   }
 }
