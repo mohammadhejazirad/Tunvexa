@@ -81,12 +81,21 @@ def verify(root, base_only, apple=False):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
+    parser.add_argument("--checksum-list", type=Path, help="create a combined SHA256SUMS after successful verification")
     scope = parser.add_mutually_exclusive_group()
     scope.add_argument("--include-pkg", action="store_true", help="require both native Apple packages too")
     scope.add_argument("--base-only", action="store_true", help="check only the 14 make package outputs")
     args = parser.parse_args()
     try:
         report = verify(args.root, args.base_only, args.include_pkg)
+        if args.checksum_list:
+            # Paths come exclusively from the closed build matrix.
+            rows = {f"{folder}/{name}": report[name]["sha256"]
+                    for folder, name, _ in matrix(args.include_pkg) if name in report}
+            if len(rows) != len(report):
+                raise ValueError("checksum inventory mismatch")
+            with args.checksum_list.open("x", encoding="ascii", newline="\n") as dest:
+                dest.writelines(f"{rows[name]}  {name}\n" for name in sorted(rows))
     except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
         sys.exit(f"Package report rejected. {error}")
     print(json.dumps(report, indent=2))
