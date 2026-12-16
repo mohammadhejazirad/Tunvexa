@@ -129,3 +129,90 @@ func TestSourcePolicy(t *testing.T) {
 		t.Fatal("legacy defaults")
 	}
 }
+
+func TestRotationRace(t *testing.T) {
+	// Use a private trust store in the process running the HTTPS exchange.
+	if os.Getenv("TUNVEXA_ROTATION_TEST") != "1" {
+		cmd := exec.Command(os.Args[0], "-test.run=^TestRotationRace$")
+		cmd.Env = append(os.Environ(), "TUNVEXA_ROTATION_TEST=1", "GORACE=atexit_sleep_ms=0")
+		if b, e := cmd.CombinedOutput(); e != nil {
+			t.Fatalf("%v %s", e, b)
+		}
+		return
+	}
+	dir := t.TempDir()
+	s := Store{Dir: filepath.Join(dir, "vault"), Pass: []byte("synthetic passphrase")}
+	var requests atomic.Int32
+	arrived := make(chan struct{}, 1)
+	resume := make(chan struct{})
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		requests.Add(1)
+		if r.URL.Path == "/replacement" && requests.Load() == 2 {
+			select {
+			case arrived <- struct{}{}:
+			default:
+			}
+			select {
+			case <-resume:
+			case <-r.Context().Done():
+				return
+			}
+		}
+		io.WriteString(w, "socks5://example.invalid:1080#Office")
+	}))
+	defer server.Close()
+	ca := filepath.Join(dir, "ca.pem")
+	if err := os.WriteFile(ca, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: server.Certificate().Raw}), 0600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("SSL_CERT_FILE", ca)
+	ctx, cancel := context.WithTimeout(t.Context(), 12*time.Second)
+	defer cancel()
+	opts := SubscriptionOptions{PrivateIP: "127.0.0.1"}
+	d, e := s.Subscribe(ctx, "Office", server.URL, opts)
+	if e != nil {
+		t.Fatal(e)
+	}
+	target := server.URL + "/replacement"
+	for _, input := range []struct {
+		url string
+		via bool
+	}{{target, true}, {"https://127.0.0.1:1/path", false}} {
+		if _, err := s.RotateSubscription(ctx, d.SourceID, input.url, false, input.via); err == nil || domain.Public(err).Code != domain.Policy {
+			t.Fatal("route or private port change accepted")
+		}
+	}
+	if requests.Load() != 1 {
+		t.Fatal("unexpected provider contact")
+	}
+	result := make(chan error, 1)
+	go func() { _, err := s.RotateSubscription(ctx, d.SourceID, target, false, false); result <- err }()
+	select {
+	case <-arrived:
+	case <-ctx.Done():
+		t.Fatal("rotation did not reach provider")
+	}
+	// The new URL is claimed by a second source while the first fetch is in flight.
+	second, err := s.Subscribe(ctx, "Backup", target, opts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	close(resume)
+	if err := <-result; err == nil {
+		t.Fatal("duplicate from in-flight rotation accepted")
+	}
+	original, err := s.subscription(d.SourceID)
+	if err != nil || original.URL != server.URL {
+		t.Fatal("original source lost")
+	}
+	other, err := s.subscription(second.SourceID)
+	if err != nil || other.URL != target {
+		t.Fatal("second source lost")
+	}
+	if _, err := s.RotateSubscription(ctx, d.SourceID, target, false, false); err == nil {
+		t.Fatal("duplicate URL accepted")
+	}
+	if requests.Load() != 3 {
+		t.Fatal("duplicate URL contacted")
+	}
+}

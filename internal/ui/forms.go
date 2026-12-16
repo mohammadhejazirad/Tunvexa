@@ -23,6 +23,8 @@ const (
 	exitPrompt     = "Exit"
 	deleteAll      = "Type DELETE to remove every profile"
 	removeSelected = "Type DELETE to remove the selected profiles"
+	confirmURL     = "Type CHANGE to replace the subscription URL"
+	replaceURL     = "New HTTPS URL (hidden). Enter validates and saves."
 	subGroup       = "Group (optional)"
 	subFormat      = "Format (auto, uri, base64, clash, sing-box, xray)"
 	subInterval    = "Refresh interval for subs watch (default 24h)"
@@ -86,6 +88,22 @@ func (m *model) form(label, value string) tea.Cmd {
 			a.Probe = value
 			result, e := a.Test(ctx, id)
 			return fmt.Sprintf("Dual HTTPS check took %d ms. Test stopped.", result.ProbeMS), e
+		})
+	case confirmURL:
+		if value != "CHANGE" || id == "" {
+			m.notice = "URL change canceled."
+			return nil
+		}
+		return m.ask(replaceURL)
+	case replaceURL:
+		if id == "" {
+			m.notice = "Select a subscription first."
+			return nil
+		}
+		via := m.list.Subscriptions[m.row].ViaProxy
+		return m.work("Validating new subscription URL...", func(ctx context.Context, a app.Runtime) (string, error) {
+			d, e := a.Store.RotateSubscription(ctx, id, value, false, via)
+			return fmt.Sprintf("URL updated. %d added, %d updated, %d stale.", d.Added, d.Updated, d.Removed), e
 		})
 	case subName:
 		if !domain.Name(value) || len(value) > 120 {

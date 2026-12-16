@@ -137,3 +137,35 @@ func TestThemesAndLongLabels(t *testing.T) {
 		t.Fatal("themes indistinguishable")
 	}
 }
+
+func TestRotateSourcePrivacy(t *testing.T) {
+	m := model{ctx: t.Context(), w: 80, h: 24, page: 2, mono: true}
+	m.list.Subscriptions = []domain.Subscription{{ID: "source", Name: "Office", ViaProxy: true}}
+	key(&m, 'e')
+	if m.field != confirmURL || !strings.Contains(m.View().Content, "Verified proxy / Office") {
+		t.Fatal("missing route review",m.field,m.View().Content)
+	}
+	m.input.SetValue("cancel")
+	if m.submit() != nil || m.field != "" {
+		t.Fatal("unconfirmed rotation")
+	}
+	key(&m, 'e')
+	m.input.SetValue("CHANGE")
+	m.submit()
+	if m.field != replaceURL {
+		t.Fatal("missing masked URL field")
+	}
+	m.input.SetValue("https://example.invalid/private-value")
+	if strings.Contains(m.View().Content, "private-value") {
+		t.Fatal("URL visible")
+	}
+	m.Update(tea.KeyPressMsg{Code: tea.KeyEsc})
+	if m.input.Value() != "" || m.field != "" {
+		t.Fatal("secret retained after cancel")
+	}
+	m.list.Subscriptions[0].Disabled = true
+	key(&m, 'e')
+	if m.field != "" {
+		t.Fatal("disabled source accepted")
+	}
+}

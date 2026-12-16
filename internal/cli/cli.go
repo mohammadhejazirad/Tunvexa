@@ -54,6 +54,7 @@ tunvexa [options] [command]
       [--allow-private --yes]
   subs list | subs show ID
   subs refresh ID (--direct | --via-proxy) [--dry-run]
+  subs rotate ID --stdin (--direct | --via-proxy) (--dry-run | --yes)
   subs watch ID (--direct | --via-proxy)
   subs remove ID --yes [--keep-profiles]
   subs enable ID | subs disable ID
@@ -700,8 +701,8 @@ func (o *options) manage(ctx context.Context) (any, error) {
 		}
 	} else {
 		switch act {
-		case "add":
-			if !o.has("stdin") || !o.has("name") {
+		case "add", "rotate":
+			if !o.has("stdin") || act == "add" && !o.has("name") {
 				return nil, invalid
 			}
 			opts := app.SubscriptionOptions{Format: o.flags["format"], Group: o.flags["group"], ViaProxy: o.has("via-proxy")}
@@ -723,6 +724,9 @@ func (o *options) manage(ctx context.Context) (any, error) {
 			}
 			defer clear(b)
 			raw := strings.TrimSpace(string(b))
+			if act == "rotate" {
+				return o.Store.RotateSubscription(ctx, id, raw, o.has("dry-run"), o.has("via-proxy"))
+			}
 			if o.has("allow-private") {
 				u, err := url.Parse(raw)
 				if err != nil || u.Hostname() == "" {
