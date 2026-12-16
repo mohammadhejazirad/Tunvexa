@@ -20,7 +20,7 @@ Reviewed 2026-12-16. All targets remain blocked for production. A PASS applies o
 | NixOS | NOT RUN | NOT RUN | Fixed executable paths and service integration need adaptation. |
 | Windows 11 | NOT RUN | PASS, parser and per-user MSI | ZIP built. [MSI installation, repair and removal](packaging.md) passed. Requires native ACLs, named pipe, service, network APIs and signed drivers. |
 | Windows Server 2025 | PASS, parser and per-user MSI | NOT RUN | [MSI installation, repair and removal](packaging.md) passed. Service and headless checks remain open. |
-| macOS 26 | PASS, PKG inspection only | PASS, PKG inspection only | Intel and Apple Silicon archives built. Native utun, helper, launchd, signing and notarization outstanding. |
+| macOS 26 | PASS, native PKG lifecycle | PASS, native PKG lifecycle | Both [native installer trials](packaging.md) used disposable hosts. Native utun, helper, launchd, signing and notarization outstanding. |
 
 The developer host ran the ordinary account builds. The [KVM launcher](../scripts/network-vm.py) used a minimal Ubuntu kernel and userspace in an isolated guest with a serial console. A dedicated [ocserv guest](../scripts/ocserv-vm.py) tested OpenConnect. Guest tests used no desktop or external NIC. No host routing, DNS, firewall or autostart change was made.
 

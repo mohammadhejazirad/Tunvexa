@@ -44,6 +44,7 @@ A checked item represents a narrow development result. Every gate remains open u
 - [x] Exercise opt-in supervised restart, refusal of failed authorization, retry exhaustion and periodic renewal for full VLESS and split VMess under the isolated coordinator.
 - [x] Negotiate an approved policy over the systemd socket in KVM. Use the installed CLI and real daemon for 18 [managed configurations](network-recovery.md#daemon-controlled-tunnel) including split VMess over TLS under the user unit. Reject a changed MTU, resolver or credential and a missing fresh management stream. Block a second UID at the peer during full and split leases. Check real counters, renewal, worker restart, guard death, recovery and daemon death.
 - [x] In KVM, kill the primary SSH client while a second login remains live, verify rollback, and refuse the old plan after login replacement. Kill daemon and guard together, check worker death and retained protection, then recover twice.
+- [x] In KVM, deny installed recovery when the administrator policy is missing, writable, helper-owned or linked. Test all 18 managed configurations with policy separate from the journal.
 - [ ] Test least-privilege service installation, driver identity, default owner exclusivity, full and split policies, IPv4/IPv6, MTU, endpoint exclusion, management route discovery, DNS, firewall and leak read-back.
 - [ ] Confirm an independent rollback watchdog and owner-aware recovery across SSH loss, stale generation, concurrent changes, crash, suspend, reboot, interface change and failed reconnect. Use disposable VMs with out-of-band consoles. Never test route replacement on an unmanaged remote host.
 
@@ -72,6 +73,7 @@ A checked item represents a narrow development result. Every gate remains open u
 - [x] Run the APK user service in a real OpenRC user runlevel. Check restart after SIGKILL, explicit restart, shutdown, disable and removal.
 - [x] Reject malformed local tar and ZIP payloads, unexpected Linux package paths, ownership, permissions, extended attributes and DEB hooks. Test staging collisions, disabled assertions and altered inventories. Rebuild all 18 packages and validate the separate Xray archive.
 - [x] Verify per-user MSI installation, execution, missing worker repair and removal on [both Windows architectures](packaging.md).
+- [x] Install, launch, repair by reinstall and clean up unsigned PKGs and receipts on [both macOS architectures](packaging.md).
 - [ ] Exercise signed offline bundles, archive attacks, downgrade and replay controls, native package installation, reinstall, upgrade, rollback, migration, repair, uninstall, purge and preservation of secrets. Include service managers, no-init Linux, FUSE fallback and all six target architectures.
 
 ## G8 — Security and durability

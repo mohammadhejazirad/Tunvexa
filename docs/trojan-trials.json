@@ -50,5 +50,31 @@
     "peer_sha256": "916428eb40cb11f5eec2b04ae8e0922c8286a80fb8f6dc3590750e3f1073dc03",
     "diagnostics": {},
     "exit_code": 0
+  },
+  {
+    "peer": "stock",
+    "requested": 100,
+    "passed": 100,
+    "failed": 0,
+    "incomplete": 0,
+    "worker_sha256": "ef0c76066850d6dc1e39b7a0e1be3432e01e8b8307b2eecaf2d6e8f357943b70",
+    "peer_sha256": "3ff581e904df6c36f2fa55669fb0fe48a8c8f19f3e88e926081bd6e944f8fa8e",
+    "diagnostics": {},
+    "exit_code": 0,
+    "network": {
+      "kernel": "7.0.0-48-generic",
+      "arch": "x86_64",
+      "mtu": 1280,
+      "offloads_disabled": [
+        "tso",
+        "gso",
+        "gro"
+      ],
+      "delay_ms": 3,
+      "jitter_ms": 1,
+      "packets": 236107,
+      "bytes": 120278633,
+      "drops": 0
+    }
   }
 ]

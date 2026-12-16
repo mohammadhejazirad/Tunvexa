@@ -1,6 +1,6 @@
 # Development size and performance, 2026-12-16
 
-All sizes are decimal bytes for the internal 0cf32c2 build in the tables below. The local build used Go 1.27.5, CGO disabled, trimpath, buildvcs disabled and stripped binaries. The worker uses with_quic and with_utls. Linux amd64 and arm64 workers have runtime pins. See [build identities and reproduction](release-evidence.md).
+All sizes are decimal bytes for the internal 3273671 build in the tables below. The local build used Go 1.27.5, CGO disabled, trimpath, buildvcs disabled and stripped binaries. The worker uses with_quic and with_utls. Linux amd64 and arm64 workers have runtime pins. See [build identities and reproduction](release-evidence.md).
 
 | Target | Controller | Worker | Executables combined | Decimal MB |
 |---|---:|---:|---:|---:|
@@ -19,11 +19,11 @@ The [machine-readable manifest](package-sizes.json) lists the exact filenames, h
 
 | Package | amd64 compressed | amd64 payload | arm64 compressed | arm64 payload |
 |---|---:|---:|---:|---:|
-| Linux .tar.gz | 13,782,568 | 35,625,771 | 12,381,035 | 32,856,875 |
-| Linux .deb | 14,028,844 | 35,626,015 | 12,666,050 | 32,857,119 |
-| Linux .rpm | 14,412,178 | 35,626,015 | 12,985,039 | 32,857,119 |
-| Linux .apk | 14,559,458 | 35,626,469 | 13,093,971 | 32,857,573 |
-| Linux .pkg.tar.zst | 13,886,147 | 35,626,015 | 12,468,469 | 32,857,119 |
+| Linux .tar.gz | 13,782,568 | 35,625,771 | 12,381,033 | 32,856,875 |
+| Linux .deb | 14,028,854 | 35,626,015 | 12,666,054 | 32,857,119 |
+| Linux .rpm | 14,412,187 | 35,626,015 | 12,985,046 | 32,857,119 |
+| Linux .apk | 14,559,466 | 35,626,469 | 13,093,976 | 32,857,573 |
+| Linux .pkg.tar.zst | 13,886,153 | 35,626,015 | 12,468,477 | 32,857,119 |
 | Linux .AppImage | 13,629,944 | 35,642,404 | 12,241,416 | 32,873,508 |
 | Windows .zip | 13,675,280 | 35,194,513 | 12,013,406 | 31,647,889 |
 | Windows .msi | 14,345,728 | 35,194,513 | 12,653,056 | 31,647,889 |
@@ -33,8 +33,8 @@ The Linux amd64 portable archive plus extracted files totaled 49,408,339 logical
 
 | Separate Linux amd64 component | Bytes | Scope |
 |---|---:|---|
-| Recovery helper | 3,891,360 | Standalone isolated Linux build, excluded from all user packages |
-| Controller, worker and recovery helper | 39,297,504 | Executables only, excludes native tools and libraries |
+| Recovery helper | 3,895,456 | Standalone isolated Linux build, excluded from all user packages |
+| Controller, worker and recovery helper | 39,301,600 | Executables only, excludes native tools and libraries |
 | Optional Xray archive | 12,213,324 | Includes notices, SBOM, build files and module lock |
 | Extracted Xray archive | 32,547,497 | All regular files |
 | Xray executable | 32,333,984 | Separate custom build |
@@ -48,7 +48,7 @@ The complete installation with every optional engine, driver and library is unme
 
 ## Observed performance
 
-The 0cf32c2 workstation run measured 44.45 ms to the first frame, 23.87 ms p95 over 40 page changes, 16,322,560 idle RSS bytes and 0.2% idle CPU. A managed connection took 268.26 ms including unlock and status polling. The foreground transfer sample recorded 16,781,312 controller and 22,687,744 worker RSS bytes. These are short local measurements.
+The 3273671 workstation run measured 42.16 ms to the first frame, 24.12 ms p95 over 40 page changes, 16,093,184 idle RSS bytes and 0.2% idle CPU. A managed connection took 274.27 ms including unlock and status polling. The foreground transfer sample recorded 16,809,984 controller and 23,572,480 worker RSS bytes. These are short local measurements.
 
 ### Historical comparison from 2c5038d
 
