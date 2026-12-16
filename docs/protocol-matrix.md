@@ -1,8 +1,8 @@
 # Protocol and engine evidence
 
-2026-12-15 to 2026-12-16 · Ubuntu 26.04.1 amd64 · Linux 7.0.0-48-generic. Results are limited to controlled local servers. Tunnel PASS means the adapter and packet path worked in an isolated lab. The [installed CLI and daemon test](network-recovery.md#daemon-controlled-tunnel) covers 17 configurations with a separately provisioned system service in KVM. Other tunnel results concern adapter tests. Host deployment remains blocked.
+2026-12-15 to 2026-12-16 · Ubuntu 26.04.1 amd64 · Linux 7.0.0-48-generic. Results are limited to controlled local servers. Tunnel PASS means the adapter and packet path worked in an isolated lab. The [installed CLI and daemon test](network-recovery.md#daemon-controlled-tunnel) covers 18 configurations with a separately provisioned system service in KVM. Other tunnel results concern adapter tests. Host deployment remains blocked.
 
-Trojan TLS HTTPUpgrade with the stock sing-box 1.14.9 server is **intermittent**. In the [latest 350 stock trials](trojan-trials.json), 345 passed. Five failures involved two IPv6 destinations, a reconnect, a duplex transfer and a peer-resolved name. There were five short-header diagnostics. The [corrected test peer](provenance.md#trojan-lab-peer) passed 500 of 500 complete trials in a separate namespace with the same unmodified client. See [earlier failures](release-evidence.md#failed-trials-and-limits). The results below use the corrected peer for this combination. Release remains blocked for the stock pairing.
+Before the [client handoff change](provenance.md#httpupgrade-client-handoff-and-linux-pin-review), stock sing-box 1.14.9 passed 345 of 350 trials and reported five short headers. The new worker passed [500 full trials on each peer](trojan-trials.json), including the unmodified server. The linked [proxy matrix](protocol-results.md) uses the stock server. The controlled managed tunnel test also passed with the unmodified server. Arbitrary network fragmentation remains a risk.
 
 ## Linux amd64
 
@@ -11,7 +11,7 @@ Trojan TLS HTTPUpgrade with the stock sing-box 1.14.9 server is **intermittent**
 | VLESS | sing-box 1.14.9 | PASS | PASS | Proxy TCP, WebSocket, gRPC, HTTPUpgrade, TLS and REALITY with and without Vision. Managed full TUN over TCP/TLS with or without Vision, plus TLS over WebSocket, gRPC and HTTPUpgrade in KVM. Full TUN over TCP, TLS and REALITY with and without Vision, plus verified TLS with WebSocket, gRPC and HTTPUpgrade. REALITY uses Chrome uTLS and a separate local TLS handshake endpoint. |
 | VLESS XHTTP | Xray-core 26.11.9, custom graph | PASS | NOT RUN | TLS, HTTP/2, packet-up and TCP targets only. |
 | VMess | sing-box 1.14.9 | PASS | PASS | Proxy TCP, WebSocket, gRPC and HTTPUpgrade with and without TLS. Split TUN over TCP, including a managed TLS session under the installed user unit in KVM. Full TUN with TLS over TCP, WebSocket, gRPC and HTTPUpgrade. The latter three also passed as managed full sessions. |
-| Trojan | sing-box 1.14.9 | PASS in lab, stock HTTPUpgrade FAIL | PASS in adapter lab | Proxy TLS with plain TCP, WebSocket, gRPC or HTTPUpgrade. Full TUN with TLS over the same four transports in the adapter lab. Managed activation excludes HTTPUpgrade because the stock peer failed repeated trials. |
+| Trojan | sing-box 1.14.9 | PASS including stock HTTPUpgrade in this lab | PASS in adapter lab | Proxy TLS with plain TCP, WebSocket, gRPC or HTTPUpgrade. Full TUN with TLS over the same four transports in the adapter lab. Managed activation requires a matching service policy, TLS identity and TCP carrier, including HTTPUpgrade. |
 | Shadowsocks | sing-box 1.14.9 | PASS | PASS | AES-256-GCM, full TUN with TCP and UDP peer traffic. |
 | Shadowsocks 2022 | sing-box 1.14.9 | PASS | PASS | BLAKE3 AES-128-GCM, full TUN with TCP and UDP peer traffic. |
 | SOCKS4 | sing-box 1.14.9 | PASS | NOT RUN | Unauthenticated TCP and IPv4. |

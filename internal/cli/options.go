@@ -26,7 +26,16 @@ func (o *options) validate() error {
 		"profiles rename": "name", "profiles delete": "yes", "profiles delete-all": "yes file", "profiles copy-address": "", "profiles copy-share": "yes", "profiles test": "probe auth-file",
 		"subs list": "", "subs add": "name stdin direct via-proxy allow-private yes interval timeout group format", "subs show": "", "subs refresh": "direct via-proxy dry-run", "subs watch": "direct via-proxy", "subs remove": "yes keep-profiles", "subs enable": "", "subs disable": "",
 		"import": "stdin file clipboard dry-run format group", "ip": "refresh", "migrate": "file dry-run", "settings show": "", "settings set": "name value",
-		"run": "profile mode probe dry-run auth-file", "routing show": "", "recover": "yes", "daemon run": "", "reconnect": "", "service status": "", "connect": "profile mode probe dry-run daemon auto-reconnect auth-file plan yes", "proxy env": "shell", "status": "watch", "disconnect": "",
+		"run": "profile mode probe dry-run auth-file", "routing show": "", "recover": "yes", "daemon run": "", "reconnect": "", "service status": "", "connect": "profile mode probe dry-run daemon auto-reconnect auth-file plan yes", "proxy env": "shell", "proxy gnome": "yes", "proxy gnome-restore": "yes", "status": "watch", "disconnect": "",
+	}
+	if command == "proxy gnome" || command == "proxy gnome-restore" {
+		for flag := range o.flags {
+			switch flag {
+			case "yes", "json", "non-interactive", "ascii", "no-color", "data-dir":
+			default:
+				return invalid
+			}
+		}
 	}
 	if command == "connect" {
 		managedTunnel := o.has("daemon") && o.flags["mode"] == "tunnel"

@@ -18,6 +18,7 @@ import (
 
 	"golang.org/x/term"
 	"tunvexa/internal/app"
+	"tunvexa/internal/desktop"
 	"tunvexa/internal/domain"
 	"tunvexa/internal/engine"
 	"tunvexa/internal/installation"
@@ -70,6 +71,8 @@ tunvexa [options] [command]
   status [--watch] | disconnect | reconnect
   config validate | config backup --file NEW_PATH [--encrypted --yes]
   config restore --file ENCRYPTED_BACKUP --yes   (empty workspace only)
+  proxy gnome --yes   Follow the active daemon in GNOME. Ctrl+C restores desktop settings.
+  proxy gnome-restore --yes   Recover after an interrupted desktop session.
   proxy env --shell bash|zsh|fish|powershell
   import (--file PATH | --stdin | --clipboard) [--dry-run] [--group NAME]
   ip [--refresh]
@@ -418,6 +421,11 @@ func Main(ctx context.Context, args []string) int {
 			return o.output(nil, invalid)
 		}
 		return o.output("Verified sing-box "+engine.Version, engine.Verify(o.Core))
+	case "proxy gnome", "proxy gnome-restore":
+		if !o.has("yes") {
+			return o.output(nil, domain.Fail(domain.Permission, "Use --yes to confirm changes to the GNOME desktop proxy. Bypass rules still apply."))
+		}
+		return o.output(desktop.GNOME(ctx, o.Store.Dir, cmd == "proxy gnome-restore"))
 	case "proxy env":
 		return o.output(shellEnv(o.flags["shell"], o.Ports))
 	case "exec":

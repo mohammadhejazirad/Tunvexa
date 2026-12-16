@@ -152,3 +152,28 @@ tunvexa ip [--refresh]
 `tunvexa recover --yes` requests rollback of an abandoned lease through the [systemd recovery socket](network-recovery.md#recovery-service). It accepts no workspace, profile, passphrase, executable or routing arguments. It cannot start a connection. The portable build and ordinary user installer provide no recovery service. A missing service returns code 3. Without explicit confirmation or authorization the request fails with code 4.
 
 Success distinguishes an absent journal from completed rollback. An active lease, surviving TUN interface, invalid signature, unexpected boot or namespace, concurrent modification or unknown result requires inspection. Preserve the journal and key. Do not delete policy rules, reset the firewall or change default routes to force a retry.
+
+## Temporary GNOME proxy
+
+With a verified daemon proxy already connected on IPv4 loopback, run
+`tunvexa proxy gnome --yes` in a separate local terminal. Keep it open
+while desktop apps use the proxy. The command changes the current user's
+GNOME settings for HTTP, HTTPS and SOCKS. It keeps existing exclusions.
+Applications may ignore these settings. This does not enforce DNS, IPv6
+or firewall policy. Avoid shared hosts where other users can reach the listeners.
+
+Ctrl+C, loss of the daemon session or a changed connection triggers restoration.
+This does not stop the daemon. A forced exit can leave settings pointing to
+unused ports. In the same desktop account, run
+`tunvexa proxy gnome-restore --yes` before using those ports again.
+The private recovery record is in `~/.local/state/tunvexa/gnome/lease.json`.
+Inspect conflicting edits in Settings before recovery. The command refuses
+to overwrite unrelated values. The desktop backend has no atomic comparison
+against another settings writer, so avoid simultaneous edits.
+
+This opt-in path requires a local GNOME session with dconf, gsettings and
+the default profile. It refuses portable mode, SSH, authenticated listeners,
+a preconfigured proxy endpoint, active modes and managed keys. It accepts
+only an initially disabled proxy with unset endpoint keys and preserves
+the difference between unset mode and explicit 'none'. Use `proxy env`
+for shell clients and other desktops.

@@ -37,11 +37,8 @@ func (a activation) permitsCarrier(carrier string) bool {
 	switch a.Protocol {
 	case "vless", "vmess", "trojan":
 		switch a.Transport {
-		case "", "ws", "grpc":
+		case "", "ws", "grpc", "httpupgrade":
 			return carrier == "tcp"
-		case "httpupgrade":
-			// Stock Trojan HTTPUpgrade has an unresolved interop failure.
-			return a.Protocol != "trojan" && carrier == "tcp"
 		}
 	case "anytls":
 		return a.Transport == "" && carrier == "tcp"

@@ -27,7 +27,7 @@ The watchdog checks drift every three seconds while a control socket is silent, 
 
 The private recovery journal includes both IP families, boot ID, effective UID and network namespace. The recovery reader checks canonical encoding and live rule ownership before deleting any rule. Tests reject a truncated journal and a different boot ID, then exercise recovery twice with the intact journal. The watchdog authenticates the canonical journal with HMAC-SHA256 and a separate 32-byte random network.key in the private directory. Loss of the key, an unsigned prior journal, an altered record or insecure permissions block recovery. This protects against corruption and changes by a party without key access. It cannot protect against another process with the same owner's access or prevent replay by itself. The systemd guest tests a separate account and caller authorization. The same-UID namespace trials establish only protocol and network behavior.
 
-The namespace test kills the watchdog on seven durable boundaries. These cover the initial snapshot, the management and upstream rules, the firewall, both tunnel rules and removal of the firewall before unlinking the journal. Every trial changes a valid JSON MTU field, expects rejection without network changes, restores the original bytes, runs recovery twice and opens another SSH session. A retirement marker is only saved after checking that the owned policy rules are gone. A crash between a kernel acknowledgement and the corresponding durable read-back can still require operator review. Do not delete a retained journal or disable the firewall to suppress a conflict. The harness drives the wide transport matrix. A separate Go supervision trial exercises real restart on two policies. The installed guest checks a worker restart for each of 17 approved configurations.
+The namespace test kills the watchdog on seven durable boundaries. These cover the initial snapshot, the management and upstream rules, the firewall, both tunnel rules and removal of the firewall before unlinking the journal. Every trial changes a valid JSON MTU field, expects rejection without network changes, restores the original bytes, runs recovery twice and opens another SSH session. A retirement marker is only saved after checking that the owned policy rules are gone. A crash between a kernel acknowledgement and the corresponding durable read-back can still require operator review. Do not delete a retained journal or disable the firewall to suppress a conflict. The harness drives the wide transport matrix. A separate Go supervision trial exercises real restart on two policies. The installed guest checks a worker restart for each of 18 approved configurations.
 
 ## Guest sleep, restart and cross-account checks
 
@@ -104,7 +104,7 @@ The [client](../internal/network/client_linux.go) recognizes the root-owned syst
 |---|---|---|
 | VLESS with TLS | TCP | Plain TCP, TCP with Vision, WebSocket, gRPC and HTTPUpgrade |
 | VMess auto with TLS | TCP | Split TCP under the installed user unit, full WebSocket, gRPC and HTTPUpgrade |
-| Trojan with TLS | TCP | Plain TCP, WebSocket and gRPC. Stock HTTPUpgrade remains blocked. |
+| Trojan with TLS | TCP | Plain TCP, WebSocket, gRPC and HTTPUpgrade with the stock server. |
 | AnyTLS | TCP | Full tunnel |
 | Hysteria2 and TUIC | UDP | Full tunnel over QUIC |
 | Shadowsocks and SS2022 | TCP and UDP | AES-256-GCM or BLAKE3 AES-128-GCM, bound to the selected method, without an additional TLS layer |

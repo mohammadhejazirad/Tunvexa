@@ -1,6 +1,6 @@
 # Installation and removal
 
-These instructions cover the Linux amd64 internal development build. Keep the checkout and Go module cache under trusted control. Use a private local filesystem with Unix permissions, /proc, Unix sockets and renameat2 support. The client must run as an ordinary account.
+These instructions cover the Linux amd64 and arm64 internal development builds. Keep the checkout and Go module cache under trusted control. Use a private local filesystem with Unix permissions, /proc, Unix sockets and renameat2 support. The client must run as an ordinary account.
 
 ## Build and run without installation
 
@@ -18,7 +18,7 @@ Keep tunvexa-core next to tunvexa. For a self-contained data directory pass `--p
 
 ## User installation
 
-Review the paths before confirming. The wizard provides the same operation on Linux amd64 using **d**, **i**, then **y**. Esc cancels the review.
+Review the paths before confirming. The wizard provides the same operation on Linux amd64 and arm64 using **d**, **i**, then **y**. Esc cancels the review.
 
 ```sh
 "$bin" install --user --dry-run
