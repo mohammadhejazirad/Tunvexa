@@ -74,6 +74,7 @@ A checked item represents a narrow development result. Every gate remains open u
 - [x] Reject malformed local tar and ZIP payloads, unexpected Linux package paths, ownership, permissions, extended attributes and DEB hooks. Test staging collisions, disabled assertions and altered inventories. Rebuild all 18 packages and validate the separate Xray archive.
 - [x] Verify per-user MSI installation, execution, missing worker repair and removal on [both Windows architectures](packaging.md).
 - [x] Install, launch, repair by reinstall and clean up unsigned PKGs and receipts on [both macOS architectures](packaging.md).
+- [x] Provision the pinned recovery helper and inactive systemd units in KVM. Reject modified input, an active socket, a journal, symlinks and foreign units. Verify repeated removal and policy retention.
 - [ ] Exercise signed offline bundles, archive attacks, downgrade and replay controls, native package installation, reinstall, upgrade, rollback, migration, repair, uninstall, purge and preservation of secrets. Include service managers, no-init Linux, FUSE fallback and all six target architectures.
 
 ## G8 — Security and durability
@@ -87,4 +88,5 @@ A checked item represents a narrow development result. Every gate remains open u
 
 - [x] Cross-compile both binaries for six combinations. Compare repeated local Linux builds and generate the Linux amd64 component inventory and notices.
 - [x] Match inventory entries against local files, SHA-256 and byte budgets. Reject missing, duplicate and tampered entries. Validate 18 internal packages and the separate Linux amd64 Xray archive. Compare repeat hashes for the 14 archive and Linux package outputs built by make package. Check workflow syntax locally.
+- [x] Download the [20 unsigned artifacts](catalog-9511042.json) from a protected main build, recheck every SHA-256 and reproduce both catalog files.
 - [ ] Run protected CI, branch checks, native tests, all package formats and final size gates, performance baselines, signing, notarization, attestations, source fulfillment and rollback. Validate release idempotency, failure cleanup and immutable checksums. No public tags or publications before authorization.

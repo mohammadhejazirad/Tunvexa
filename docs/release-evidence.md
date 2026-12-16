@@ -2,6 +2,12 @@
 
 **Release blocked.** All ten gates in the [acceptance register](test-plan.md) have open items. No production authorization, public version, tag, or release was created.
 
+## Recovery provisioning in KVM
+
+At eb391f9, `make systemd-vm` installed the helper and both units from separate inputs with [tunvexa-provision](installation.md#internal-recovery-service-provisioning). The Linux amd64 executable was 1,888,416 bytes with SHA-256 `f15460ae266f453654486d81a0094a018f8de9d5df7e879182737f7464b281b4`. The client, worker and helper matched 3273671 byte for byte, so the two ongoing proxy workloads retain their build identity. The separate provisioning command never runs inside those workloads. Two independent Linux arm64 helper builds produced SHA-256 `0b9914c993f9b8e33c4b6fd96ee7454202dcd6a9fe8bb2ff47ec006dc919fc56`. ARM64 service operation remains untested.
+
+The guest rejected unconfirmed and ordinary-user requests, changed inputs, a foreign unit and a symlink. It verified the installed bytes, repeated installation, activated recovery separately, exercised the 18 managed configurations and refused removal with the socket active, a journal present or a unit changed. After stopping the socket and handling the deliberately corrupted guest journal, removal ran twice and preserved policy. The guest rebooted and completed the user unit checks. No system service changes were made to the developer host.
+
 ## Administrator policy and native packaging
 
 At 3273671 the Linux amd64 controller SHA-256 is `2e9c279488537a662139390cb929b01b15c786aad941b02a868b38c75e6e2818` and helper SHA-256 is `72894a13f09a3247528f79d7731ec90442b26b5891bd1fc3826c8d864786edfc`. Rebuilding from a private archive matched both files and the existing worker. The [systemd VM](network-recovery.md) rejected unsafe administrator policies and passed all 18 managed cases, SSH loss and recovery, dual process loss and reboot of the user service. No privileged service was installed on the developer host.
