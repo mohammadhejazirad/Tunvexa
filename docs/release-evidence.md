@@ -2,6 +2,12 @@
 
 **Release blocked.** All ten gates in the [acceptance register](test-plan.md) have open items. No production authorization, public version, tag, or release was created.
 
+## Local service identity checks
+
+At be90788 the Linux amd64 provisioning command measured 1,912,992 bytes with SHA-256 `794f38c3fb85901aeca9987351df857490b7a61d1194904d9816af2a76c4a37b`. The client, helper and worker remained byte-identical to the rotation build. The [systemd lab](../scripts/systemd-vm.py) created local identities from the reviewed declaration, checked the locked account, empty client group and repeat execution, rejected missing or conflicting identities, then explicitly enrolled the lab user. The [constrained-memory runs](performance-results.md#installed-service-trials) exercised the installed recovery files, 18 managed tunnel cases, SSH protection and reboot. The initial uncompressed 1 GiB guest failed on its second boot and is excluded from successful trials.
+
+Both [network guests](performance-results.md#rotation-build-under-constrained-memory) passed independently. The namespace rerun included two WireGuard PSK sessions and OpenVPN with mutual TLS and password on TCP and UDP. The isolated ocserv guest verified two 32 KiB transfers and rejected an untrusted certificate and bad credentials. These remain adapter tests. Production enrollment, enterprise authentication and a representative authorized gateway remain open.
+
 ## HTTPS subscription rotation
 
 The Linux amd64 controller from 76b5df7 has SHA-256 `e9555bb51fe964a57b6afb9c8647c67f0782d6298aae75b02c8dd7a327b6af3b`. The worker and helper still match 3273671. The updated [local inventory](package-sizes.json) covers 18 unsigned artifacts. The offline OSV run verified its positive control and found zero advisory matches in eight inventories. The real dashboard capture reproduced [the existing screenshot](dashboard.png) byte for byte. The independent 24-hour pair for this controller started at 2026-12-16T10:10:03+03:30 and is incomplete. Earlier controller trials cannot qualify this build.
