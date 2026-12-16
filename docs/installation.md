@@ -73,3 +73,22 @@ To remove the managed binaries, optional Xray, marker and unmodified user unit, 
 ```
 
 The installer retains profiles, passphrase files, backups and shared parent directories. The build cache remains separate. Purge, crash recovery across the unit and directory writes, signed upgrades and version rollback remain open. The [package tests](packaging.md) use a separate isolated installation prefix.
+
+## Internal recovery service provisioning
+
+The separate [Go provisioning command](../cmd/tunvexa-provision/main_linux.go) is for an administrator in a disposable systemd guest. The standard user installer never starts it. Run `make provision` to build the files from the reviewed checkout. Use `make systemd-vm LAB_KERNEL="$kernel"` for the full isolated test. The VM boots without an external NIC and has separate operator, user and helper identities.
+
+The provisioning input directory must be separate from the destinations. It and all its ancestors must be root-owned without group or public write access. In the guest the administrator stages tunvexa-provision and tunvexa-helper as root:root 0755, and tunvexa-network.socket and tunvexa-network@.service as root:root 0644. The build directory under a developer account does not qualify. Only a trusted administrator should stage an independently approved build. The program checks exact SHA-256 pins for the helper and both units. No release signature is available for this development build.
+
+The four invocations below describe the guest file transactions. Run the first pair before a trial and the second after stopping the socket and verifying recovery. Keep the original inputs for removal.
+
+```sh
+./tunvexa-provision install --dry-run
+./tunvexa-provision install --yes
+./tunvexa-provision uninstall --dry-run
+./tunvexa-provision uninstall --yes
+```
+
+The program writes /usr/libexec/tunvexa-helper, the two inactive units under /etc/systemd/system and a private ownership marker. It does not create accounts, load the units into PID 1, create a policy or start the socket. The test guest separately provisions tunvexa-net and tunvexa-control and a [root-owned policy](network-recovery.md#recovery-service). The installed unit only accepts recovery. Managed activation still requires an administrator-controlled policy and separate service configuration in the VM.
+
+Existing conflicting files, an active listener, an enabled unit link in the checked paths or a recovery journal block changes. The command rolls back ordinary file-operation failures. Interrupted partial installs require administrator inspection. Removal preserves policy, network state and user data. Power-loss recovery during provisioning, packaging with a production signature, service upgrades and unattended enrollment remain unqualified.

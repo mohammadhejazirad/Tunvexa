@@ -120,7 +120,7 @@ jobs:
             go.sum
             go.work.sum
             tools/core/go.sum
-      - name: Test native parsers, build and inspect the unsigned package
+      - name: Test native parsers, inspect, install, repair and remove the unsigned package
         run: |
           set -eu
           umask 077
@@ -133,7 +133,7 @@ jobs:
           go build -trimpath -mod=readonly -buildvcs=false -ldflags="-s -w" -o "$folder/tunvexa" ./cmd/tunvexa
           sh tools/core/build.sh "$folder/tunvexa-core"
           python3 scripts/inventory.py "$folder" "darwin-$ARCH"
-          python3 scripts/macos.py "$out" "$ARCH"
+          python3 scripts/macos.py "$out" "$ARCH" --hosted-install-test
           (cd "$out/pkg-$ARCH" && shasum -a 256 -c SHA256SUMS)
       - name: Retain internal Apple package and checksums
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'

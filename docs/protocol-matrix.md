@@ -2,7 +2,7 @@
 
 2026-12-15 to 2026-12-16 · Ubuntu 26.04.1 amd64 · Linux 7.0.0-48-generic. Results are limited to controlled local servers. Tunnel PASS means the adapter and packet path worked in an isolated lab. The [installed CLI and daemon test](network-recovery.md#daemon-controlled-tunnel) covers 18 configurations with a separately provisioned system service in KVM. Other tunnel results concern adapter tests. Host deployment remains blocked.
 
-Before the [client handoff change](provenance.md#httpupgrade-client-handoff-and-linux-pin-review), stock sing-box 1.14.9 passed 345 of 350 trials and reported five short headers. The new worker passed [500 full trials on each peer](trojan-trials.json), including the unmodified server. The linked [proxy matrix](protocol-results.md) uses the stock server. The controlled managed tunnel test also passed with the unmodified server. Arbitrary network fragmentation remains a risk.
+Before the [client handoff change](provenance.md#httpupgrade-client-handoff-and-linux-pin-review), stock sing-box 1.14.9 passed 345 of 350 trials and reported five short headers. The new worker passed [500 full trials on each peer](trojan-trials.json), including the unmodified server. The linked [proxy matrix](protocol-results.md) uses the stock server. The controlled managed tunnel test also passed with the unmodified server. A further 100 of 100 stock trials passed using `make trojan-network TROJAN_RUNS=100` on Linux amd64. A fresh network namespace used MTU 1280, disabled TSO, GSO and GRO, and applied 3 ms delay with 1 ms jitter to loopback traffic. Linux netem reported 236,107 packets and zero drops. This exercises delayed and segmented traffic without proving how an arbitrary remote peer splits the first application read. The handoff remains a timing mitigation.
 
 ## Linux amd64
 
@@ -30,11 +30,11 @@ The installed worker in the [Alpine 3.25.0 guest](packaging.md#additional-linux-
 
 ## Other OS and architecture combinations
 
-This table applies to **each protocol and engine above**. Unavailable proxy modes stay unavailable. No native run was made on another target.
+This table applies to **each protocol and engine above**. Unavailable proxy modes stay unavailable. Only the named workloads have native evidence.
 
 | OS | Architecture | Proxy | Tunnel | Reason |
 |---|---|---|---|---|
-| Linux | arm64 | NOT RUN | NOT RUN | No native arm64 lab or reviewed worker pin. |
+| Linux | arm64 | PASS for 33 sing-box variants | NOT RUN | [Native Ubuntu 24.04 job](https://github.com/mohammadhejazirad/Tunvexa/actions/runs/49658892775/job/152951785674) with a pinned worker and stock peer. Xray and corporate adapters remain untested. |
 | Windows | amd64 | NOT RUN | NOT RUN | Native IPC, services, drivers and lab pending. |
 | Windows | arm64 | NOT RUN | NOT RUN | Native IPC, services, drivers and arm64 engines pending. |
 | macOS | amd64 | NOT RUN | NOT RUN | Native components and Intel lab pending. |

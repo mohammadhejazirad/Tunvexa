@@ -25,6 +25,7 @@ jobs:
           make generate
           git diff --exit-code -- internal/ui/wizard
           make check
+          make provision OUT="$RUNNER_TEMP/provision"
           (cd tools/core && go test -race -tags with_quic,with_utls ./...)
           python3 scripts/stability_test.py
       - run: go test -parallel 4 -run '^$' -fuzz FuzzWireGuard -fuzztime=6s ./internal/wireguard
@@ -79,7 +80,7 @@ jobs:
           CGO_ENABLED: '1'
         run: |
           out="$RUNNER_TEMP/arm"
-          make matrix stress OUT="$out"
+          make matrix stress provision OUT="$out"
           cat "$out/protocol-results.md" >> "$GITHUB_STEP_SUMMARY"
           python3 scripts/installation-test.py "$out/tunvexa"
           python3 scripts/pty-test.py "$out/tunvexa"

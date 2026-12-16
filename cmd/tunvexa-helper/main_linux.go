@@ -36,7 +36,7 @@ func run() int {
 	if len(os.Args) == 2 {
 		mode = os.Args[1]
 	}
-	if (len(os.Args) != 1 && mode != "--recovery-only" && mode != "--approved-tunnel") || !confined() ||
+	if (len(os.Args) != 1 && mode != "--recovery-only" && mode != "--system-recovery" && mode != "--approved-tunnel") || !confined() ||
 		unix.Setrlimit(unix.RLIMIT_CORE, &unix.Rlimit{}) != nil ||
 		unix.Prctl(unix.PR_SET_DUMPABLE, 0, 0, 0, 0) != nil {
 		fmt.Fprintln(os.Stderr, "Network service requires an isolated account, only CAP_NET_ADMIN and NoNewPrivileges.")

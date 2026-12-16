@@ -23,13 +23,18 @@ func TestGuardServicePolicy(t *testing.T) {
 	if err != nil || os.Chmod(dir, 0700) != nil || os.WriteFile(file, good, 0600) != nil {
 		t.Fatal("policy setup")
 	}
-	want, err := readGuardConfig(dir)
+	want, err := readGuardConfig(dir, "")
 	if err != nil || want.UID != cfg.UID || want.Policy.Confirmation != time.Minute {
 		t.Fatal("valid service policy", err)
 	}
+	for _, mode := range []string{"--system-recovery", "--approved-tunnel", "unknown"} {
+		if _, err := readGuardConfig(dir, mode); !errors.Is(err, denied) {
+			t.Fatal("installed mode accepted a standalone workspace", mode)
+		}
+	}
 	refuse := func(path string) {
 		t.Helper()
-		if _, err := readGuardConfig(path); !errors.Is(err, denied) {
+		if _, err := readGuardConfig(path, ""); !errors.Is(err, denied) {
 			t.Fatal("unsafe policy accepted", err)
 		}
 	}

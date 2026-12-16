@@ -116,5 +116,6 @@ test "$(echo reconnected | login)" = reconnected
 recover | grep -q 'No network recovery journal'
 . /lab/tunnel-guest.sh
 rm /run/systemd/system/tunvexa-network@.service.d/lab.conf
+rmdir /run/systemd/system/tunvexa-network@.service.d
 systemctl daemon-reload
 echo "PASS CLI recovery after SIGKILL, systemd socket, unchanged main routes and firewall, existing and fresh SSH"
