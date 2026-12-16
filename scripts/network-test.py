@@ -70,6 +70,9 @@ def serve(root):
                     self.end_headers()
                     self.wfile.write(json.dumps(result).encode())
                     return
+                if self.path.startswith("/replacement?"):
+                    with (root / "rotations").open("a") as f:
+                        f.write("replacement\n")
                 self.send_response(200)
                 self.end_headers()
                 self.wfile.write((root / "subscription").read_bytes())
@@ -526,15 +529,27 @@ def run(out, root, children):
     source = cli("subs", "add", "--name", "Isolated", "--via-proxy", "--stdin", data=url)["source_id"]
     assert cli("subs", "show", source)["name"] == "Isolated"
     before = (workspace / "profiles.vault").read_bytes()
+    replacement = url.replace(b"/subscription?", b"/replacement?")
+    rotate = ("subs", "rotate", source, "--stdin")
+    cli(*rotate, "--direct", "--yes", data=replacement, success=False)
+    assert not (root / "rotations").exists()
     feed.write_bytes(b"corrupted")
+    cli(*rotate, "--via-proxy", "--yes", data=replacement, success=False)
+    assert (root / "rotations").read_text().splitlines() == ["replacement"]
     cli("subs", "refresh", source, "--via-proxy", success=False)
     assert (workspace / "profiles.vault").read_bytes() == before
     feed.write_bytes(uri)
     (root / "rebind").touch()
+    cli(*rotate, "--via-proxy", "--yes", data=replacement, success=False)
+    assert (root / "rotations").read_text().splitlines() == ["replacement"]
     cli("subs", "refresh", source, "--via-proxy", success=False)
     assert (workspace / "profiles.vault").read_bytes() == before
     (root / "rebind").unlink()
+    assert cli(*rotate, "--via-proxy", "--dry-run", data=replacement)["dry_run"]
+    assert (workspace / "profiles.vault").read_bytes() == before
+    assert cli(*rotate, "--via-proxy", "--yes", data=replacement)["source_id"] == source
     cli("subs", "refresh", source, "--via-proxy")
+    assert (root / "rotations").read_text().splitlines() == ["replacement"] * 4
     cli("disconnect")
     assert process.wait(timeout=6) == 0
     cli("ip", success=False)
@@ -546,6 +561,10 @@ def run(out, root, children):
     assert new_session.wait(timeout=6) == 0
     print("PASS egress cache invalid after process restart with same profile and ports", flush=True)
     cli("subs", "refresh", source, "--via-proxy", success=False)
+    saved = (workspace / "profiles.vault").read_bytes()
+    cli(*rotate, "--via-proxy", "--yes", data=url, success=False)
+    assert saved == (workspace / "profiles.vault").read_bytes()
+    print("PASS URL rotation through VLESS, saved route, rebind refusal, rollback and proxy loss", flush=True)
     ip("route", "del", "prohibit", PROVIDER + "/32")
     print("PASS HTTPS subscription via live VLESS, authoritative DNS change, rejected corruption and proxy loss", flush=True)
 
