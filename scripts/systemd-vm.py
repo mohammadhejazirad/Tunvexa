@@ -1,5 +1,6 @@
 """Boot an isolated systemd guest twice to exercise the installed user unit."""
 import base64
+import gzip
 import hashlib
 import json
 import uuid
@@ -109,6 +110,10 @@ wait_idle() {
     done
     echo "No verified idle user daemon"
     exit 1
+}
+memory() {
+    awk -v point="$1" '/^MemTotal:/ {total=$2} /^MemAvailable:/ {available=$2}
+        END {print "TVX_SYSTEMD_KIB", point, total, available}' /proc/meminfo
 }
 boot=$(cat /proc/sys/kernel/random/boot_id)
 systemctl --version | head -1
@@ -238,7 +243,9 @@ recovery() {
     echo "PASS systemd recovery socket, independent service UID, no journal, foreign UID and corruption refusal"
 }
 if [ ! -f /home/first ]; then
+    memory cold
     recovery
+    memory exercised
     user /lab/tunvexa install --user --yes
     user "$app" engines verify
     reject 4 user "$app" service start --user --json
@@ -276,6 +283,7 @@ else
     test "$(cat /home/first)" != "$boot"
     manager is-enabled "$unit"
     wait_idle 0
+    memory restarted
     echo "PASS auto-start after reboot in a fresh systemd user manager"
     old="$current"
     manager kill --signal=KILL --kill-whom=main "$unit"
@@ -446,6 +454,9 @@ def populate(root, out):
 
 
 def main(out, kernel):
+    ram = os.getenv("TVX_GUEST_MIB", "1536")
+    if ram not in {"512", "1024", "1536"}:
+        sys.exit("TVX_GUEST_MIB must be 512, 1024 or 1536")
     if (not __debug__ or not os.geteuid()
             or hashlib.sha256(kernel.read_bytes()).hexdigest() != KERNEL):
         sys.exit("Run unprivileged with assertions and the verified lab kernel")
@@ -459,11 +470,17 @@ def main(out, kernel):
         with image.open("wb") as stream:
             sp.run(["cpio", "--null", "--quiet", "-o", "-H", "newc", "--owner=0:0"],
                    input=files, stdout=stream, cwd=root, check=True)
+        # Reduce transient memory pressure before PID 1 starts on both boots.
+        if ram in {"512", "1024"}:
+            compressed = work / "lab.cpio.gz"
+            with image.open("rb") as src, gzip.open(compressed, "wb", compresslevel=1) as dst:
+                shutil.copyfileobj(src, dst)
+            image = compressed
         with (work / "home.ext4").open("xb") as file:
             file.truncate(128 << 20)
         sp.run(["/usr/sbin/mke2fs", "-t", "ext4", "-q", work / "home.ext4"], check=True)
         args = ["qemu-system-x86_64", "-nodefaults", "-enable-kvm", "-cpu", "host", "-smp", "2",
-                "-m", "1536", "-nic", "none", "-drive", "if=virtio,format=raw,file=home.ext4",
+                "-m", ram, "-nic", "none", "-drive", "if=virtio,format=raw,file=home.ext4",
                 "-display", "none", "-serial", "stdio", "-kernel", kernel, "-initrd", image,
                 "-append", "console=ttyS0 quiet tvxlab=systemd"]
         with (work / "serial").open("w+b") as serial:
@@ -478,6 +495,12 @@ def main(out, kernel):
                 for line in data.splitlines():
                     if "terminal_linux_test.go:" in line or line.startswith(('{"schema_version"', "systemd ", "TVX_SYSTEMD_", "PASS ", "Verified sing-box")):
                         print(ascii(line)[1:-1])
+        samples = re.findall(r"^TVX_SYSTEMD_KIB (\w+) (\d+) (\d+)$", data, re.MULTILINE)
+        if ([stage for stage, _, _ in samples] != ["cold", "exercised", "restarted"]
+                or any(not (0 < int(avail) <= int(total) <= int(ram) * 1024
+                            and int(total) > int(ram) * 768) for _, total, avail in samples)
+                or re.search(r"Out of memory:|oom-kill:|invoked oom-killer|Kernel panic|Killed process \d+", data)):
+            sys.exit("Missing or invalid systemd guest memory sample or kernel OOM")
         if (data.count("PASS dynamic service identities") != 1
                 or data.count("PASS verified inactive recovery helper") != 1
                 or data.count("PASS administrator policy") != 1 or "TVX_SYSTEMD_FAIL" in data or "PASS managed tunnel rollback" not in data
