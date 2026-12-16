@@ -115,6 +115,34 @@ systemctl --version | head -1
 recovery() {
     socket=/run/tunvexa/network.sock
     state=/var/lib/tunvexa-network
+    provision=/lab/tunvexa-provision
+    helper=/usr/libexec/tunvexa-helper
+    service=/etc/systemd/system/tunvexa-network@.service
+    listener=/etc/systemd/system/tunvexa-network.socket
+    reject 1 user "$provision" install --yes
+    reject 1 "$provision" install
+    "$provision" install --dry-run
+    test ! -e "$helper"
+    printf outside >"$listener"
+    reject 1 "$provision" install --yes
+    test "$(cat "$listener")" = outside
+    rm "$listener"
+    ln -s /dev/null "$helper"
+    reject 1 "$provision" install --yes
+    test -L "$helper"
+    rm "$helper"
+    cp /lab/tunvexa-helper /lab/saved
+    echo modified >>/lab/tunvexa-helper
+    reject 1 "$provision" install --yes
+    mv /lab/saved /lab/tunvexa-helper
+    "$provision" install --yes
+    "$provision" install --yes
+    test "$(stat -c %u:%g:%a "$helper")" = "0:0:755"
+    cmp /lab/tunvexa-helper "$helper"
+    cmp /lab/tunvexa-network.socket "$listener"
+    cmp /lab/tunvexa-network@.service "$service"
+    systemctl daemon-reload
+    test ! -e "$socket"
     reject 4 user /lab/tunvexa recover
     reject 3 user /lab/tunvexa recover --yes
     mkdir -p "$state"
@@ -129,6 +157,7 @@ recovery() {
     chown 0:1002 "$policy"
     systemctl start tunvexa-network.socket
     test -S "$socket"
+    reject 1 "$provision" uninstall --yes
     test "$(stat -c %u:%g:%a "$socket")" = "0:1003:660"
     reject 4 /usr/bin/setpriv --reuid=1001 --regid=1001 --clear-groups --no-new-privs /lab/tunvexa recover --yes
     reject 4 /usr/bin/setpriv --reuid=1001 --regid=1001 --groups=1003 --no-new-privs /lab/tunvexa recover --yes
@@ -162,6 +191,23 @@ recovery() {
     test "$(cat "$state/network.json")" = corrupted
     systemctl stop tunvexa-network.socket
     test ! -e "$socket"
+    reject 1 "$provision" uninstall --yes
+    test "$(cat "$state/network.json")" = corrupted
+    rm "$state/network.json"
+    cp "$service" /run/saved-unit
+    echo changed >>"$service"
+    reject 1 "$provision" uninstall --yes
+    test -x "$helper"
+    cp /run/saved-unit "$service"
+    "$provision" uninstall --dry-run
+    test -f "$listener"
+    "$provision" uninstall --yes
+    "$provision" uninstall --yes
+    test ! -e "$listener" && test ! -e "$service" && test ! -e "$helper" || exit 1
+    test -s "$policy"
+    systemctl daemon-reload
+    test "$(systemctl show -p LoadState --value tunvexa-network.socket)" = not-found
+    echo "PASS verified inactive recovery helper install, conflicts, guarded removal and policy retention"
     echo "PASS systemd recovery socket, independent service UID, no journal, foreign UID and corruption refusal"
 }
 if [ ! -f /home/first ]; then
@@ -320,9 +366,8 @@ def populate(root, out):
     for name in ("tunvexa", "tunvexa-core", "network.test", "lab-server-systemd"):
         shutil.copyfile(out / name, root / "lab" / name)
     (root / "usr/libexec").mkdir(exist_ok=True)
-    shutil.copyfile(out / "tunvexa-helper", root / "usr/libexec/tunvexa-helper")
-    for name in ("tunvexa-network.socket", "tunvexa-network@.service"):
-        shutil.copyfile(Path("packaging/linux/systemd") / name, root / "etc/systemd/system" / name)
+    for name in ("tunvexa-network.socket", "tunvexa-network@.service", "tunvexa-helper", "tunvexa-provision"):
+        shutil.copyfile(out / name, root / "lab" / name)
     shutil.copyfile("/usr/bin/busybox", root / "bin/busybox")
     (root / "bin/sh").symlink_to("busybox")
     for name, value in {
@@ -342,6 +387,9 @@ def populate(root, out):
             item.chmod(0o755 if item.is_dir() or item.parent.name in ("bin", "sbin", "lab", "systemd", "lib64", "libexec")
                        or item.name == "init" or item.name.endswith(".so") or ".so." in item.name else 0o644)
 
+
+    for name in ("tunvexa-network.socket", "tunvexa-network@.service"):
+        (root / "lab" / name).chmod(0o644)
 
     # Ephemeral TLS and profile material exists only in this guest image.
     cert = root / "etc/ssl/certs/ca-certificates.crt"
@@ -403,7 +451,8 @@ def main(out, kernel):
                 for line in data.splitlines():
                     if "terminal_linux_test.go:" in line or line.startswith(('{"schema_version"', "systemd ", "TVX_SYSTEMD_", "PASS ", "Verified sing-box")):
                         print(ascii(line)[1:-1])
-        if (data.count("PASS administrator policy") != 1 or "TVX_SYSTEMD_FAIL" in data or "PASS managed tunnel rollback" not in data
+        if (data.count("PASS verified inactive recovery helper") != 1
+                or data.count("PASS administrator policy") != 1 or "TVX_SYSTEMD_FAIL" in data or "PASS managed tunnel rollback" not in data
                 or "PASS installed user unit supervised split tunnel" not in data
                 or any(data.splitlines().count("PASS approved tunnel " + label) != 1 for label in EXTRA)
                 or data.count("PASS installed terminal review") != 1
