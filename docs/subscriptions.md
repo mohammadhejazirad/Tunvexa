@@ -23,6 +23,17 @@ tunvexa subs watch "$source_id" --direct --json --passphrase-file "$passfile"
 - A watch runs in the foreground for one source. It emits the initial schedule, then each committed diff as a separate JSON envelope in JSON mode. It rereads the schedule at the deadline or after five minutes, whichever comes first. A failed operation exits with an error after its retry budget. Ctrl+C cancels the watch. No background scheduler runs when the command is closed. The schedule shown in the UI is the next due time.
 - Both compressed and decoded input are limited to 5,000,000 bytes. Only identity and gzip encodings are supported. A subscription has at most 10,000 records.
 
+## Replace a URL or token
+
+Open Subscriptions, select the source, press **e**, review the name and route, type **CHANGE**, then submit the new HTTPS URL in the masked field. Esc cancels. For headless use, keep the replacement out of command history. Supply it on standard input and use the previously saved route.
+
+```sh
+tunvexa subs rotate "$source_id" --stdin --direct --dry-run --passphrase-file "$passfile" < "$urlfile"
+tunvexa subs rotate "$source_id" --stdin --direct --yes --passphrase-file "$passfile" < "$urlfile"
+```
+
+For a source saved through a proxy, substitute `--via-proxy` for `--direct`. Preview performs an actual fetch without writing the vault. Approval fetches a fresh response and requires a complete valid snapshot. The previous ETag and Last-Modified never accompany this request. A private source must retain its approved IP and port. The source ID, group, interval and matching profile IDs remain stable. A new snapshot replaces the previous quota. A failed validation, disabled source, duplicate URL or concurrent change prevents replacement.
+
 ## Accepted formats
 
 | Format | Current scope |
@@ -36,7 +47,7 @@ tunvexa subs watch "$source_id" --direct --json --passphrase-file "$passfile"
 
 VLESS TLS and REALITY profiles can use xtls-rprx-vision on TCP. The current REALITY subset requires explicit SNI, the tested chrome fingerprint, a 32-byte unpadded URL-safe public key and 1–8 bytes of hex short ID. Unknown options, advanced routes and TLS verification overrides are rejected. Xray-specific protocols or settings outside the reviewed adapter require a separate engine.
 
-Auto-detected YAML starts with `proxies:`. The block-style subset has a 1 MB limit and rejects aliases, flow syntax, nested groups, direct members, automatic failover, providers and scripts. Groups are exposed for manual filtering and connection. JSON uses depth and token limits and rejects duplicate keys. Native WireGuard, OpenVPN and AnyConnect imports use separate [local formats](cli.md#local-wireguard-files). Mihomo execution, arbitrary native configuration preservation, clipboard integration and advanced providers remain outstanding.
+Auto-detected YAML starts with `proxies:`. The block-style subset has a 1 MB limit and rejects aliases, flow syntax, nested groups, direct members, automatic failover, providers and scripts. Groups are exposed for manual filtering and connection. JSON uses depth and token limits and rejects duplicate keys. Native WireGuard, OpenVPN and AnyConnect imports use separate [local formats](cli.md#local-wireguard-files). Mihomo execution, arbitrary native configuration preservation, additional clipboard backends and advanced providers remain outstanding.
 
 ## Consistency
 

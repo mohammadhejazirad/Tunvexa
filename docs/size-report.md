@@ -1,15 +1,15 @@
 # Development size and performance, 2026-12-16
 
-All sizes are decimal bytes for the internal 3273671 build in the tables below. The local build used Go 1.27.5, CGO disabled, trimpath, buildvcs disabled and stripped binaries. The worker uses with_quic and with_utls. Linux amd64 and arm64 workers have runtime pins. See [build identities and reproduction](release-evidence.md).
+All sizes are decimal bytes for the internal 76b5df7 build in the tables below. The local build used Go 1.27.5, CGO disabled, trimpath, buildvcs disabled and stripped binaries. The worker uses with_quic and with_utls. Linux amd64 and arm64 workers have runtime pins. See [build identities and reproduction](release-evidence.md).
 
 | Target | Controller | Worker | Executables combined | Decimal MB |
 |---|---:|---:|---:|---:|
-| Linux amd64 | 11,358,368 | 24,047,776 | 35,406,144 | 35.406 |
+| Linux amd64 | 11,362,464 | 24,047,776 | 35,410,240 | 35.410 |
 | Linux arm64 | 10,485,920 | 22,151,328 | 32,637,248 | 32.637 |
-| Windows amd64 | 11,400,192 | 23,583,744 | 34,983,936 | 34.984 |
-| Windows arm64 | 10,316,800 | 21,120,512 | 31,437,312 | 31.437 |
-| macOS amd64 | 11,269,648 | 22,963,392 | 34,233,040 | 34.233 |
-| macOS arm64 | 10,403,362 | 21,300,674 | 31,704,036 | 31.704 |
+| Windows amd64 | 11,408,896 | 23,583,744 | 34,992,640 | 34.993 |
+| Windows arm64 | 10,323,456 | 21,120,512 | 31,443,968 | 31.444 |
+| macOS amd64 | 11,277,856 | 22,963,392 | 34,241,248 | 34.241 |
+| macOS arm64 | 10,403,378 | 21,300,674 | 31,704,052 | 31.704 |
 
 Every measured compressed base is below the 30 MB goal. All six executable pairs exceed that goal. The measured packages and current required files each fit within 50 MB. New mandatory components including helpers and drivers require a fresh size gate. [ADR 4](architecture.md) records the separate worker decision after a full upstream command and controller exceeded 50 MB. There is no UPX packing or mandatory runtime download for the Linux amd64 proxy.
 
@@ -19,26 +19,26 @@ The [machine-readable manifest](package-sizes.json) lists the exact filenames, h
 
 | Package | amd64 compressed | amd64 payload | arm64 compressed | arm64 payload |
 |---|---:|---:|---:|---:|
-| Linux .tar.gz | 13,782,568 | 35,625,771 | 12,381,033 | 32,856,875 |
-| Linux .deb | 14,028,854 | 35,626,015 | 12,666,054 | 32,857,119 |
-| Linux .rpm | 14,412,187 | 35,626,015 | 12,985,046 | 32,857,119 |
-| Linux .apk | 14,559,466 | 35,626,469 | 13,093,976 | 32,857,573 |
-| Linux .pkg.tar.zst | 13,886,153 | 35,626,015 | 12,468,477 | 32,857,119 |
-| Linux .AppImage | 13,629,944 | 35,642,404 | 12,241,416 | 32,873,508 |
-| Windows .zip | 13,675,280 | 35,194,513 | 12,013,406 | 31,647,889 |
-| Windows .msi | 14,345,728 | 35,194,513 | 12,653,056 | 31,647,889 |
-| macOS .tar.gz | 13,262,013 | 34,440,999 | 12,193,184 | 31,911,995 |
+| Linux .tar.gz | 13,786,020 | 35,629,867 | 12,385,173 | 32,856,875 |
+| Linux .deb | 14,033,798 | 35,630,111 | 12,667,660 | 32,857,119 |
+| Linux .rpm | 14,414,802 | 35,630,111 | 12,987,646 | 32,857,119 |
+| Linux .apk | 14,563,487 | 35,630,565 | 13,097,012 | 32,857,573 |
+| Linux .pkg.tar.zst | 13,887,297 | 35,630,111 | 12,471,119 | 32,857,119 |
+| Linux .AppImage | 13,638,136 | 35,646,500 | 12,245,512 | 32,873,508 |
+| Windows .zip | 13,680,301 | 35,203,217 | 12,015,782 | 31,654,545 |
+| Windows .msi | 14,346,240 | 35,203,217 | 12,642,816 | 31,654,545 |
+| macOS .tar.gz | 13,265,690 | 34,449,207 | 12,196,570 | 31,912,011 |
 
-The Linux amd64 portable archive plus extracted files totaled 49,408,339 logical bytes. Allocated space for the archive and extracted payload was 49,434,624 bytes using st_blocks during direct extraction. This excludes directory metadata, cache, build tools and unrelated activity. The separate Linux amd64 user installer wrote 35,406,428 logical bytes for both executables, marker and inactive unit. Full system installs on native targets, including signed macOS packages, remain unmeasured.
+The Linux amd64 portable archive plus extracted files totaled 49,415,887 logical bytes. Allocated space for the archive and extracted payload was 49,442,816 bytes using st_blocks during direct extraction. This excludes directory metadata, cache, build tools and unrelated activity. The separate Linux amd64 user installer wrote 35,410,524 logical bytes for both executables, marker and inactive unit. Full system installs on native targets, including signed macOS packages, remain unmeasured.
 
 | Separate Linux amd64 component | Bytes | Scope |
 |---|---:|---|
 | Recovery helper | 3,895,456 | Standalone isolated Linux build, excluded from all user packages |
-| Controller, worker and recovery helper | 39,301,600 | Executables only, excludes native tools and libraries |
+| Controller, worker and recovery helper | 39,305,696 | Executables only, excludes native tools and libraries |
 | Optional Xray archive | 12,213,324 | Includes notices, SBOM, build files and module lock |
 | Extracted Xray archive | 32,547,497 | All regular files |
 | Xray executable | 32,333,984 | Separate custom build |
-| Controller, base worker and Xray | 67,740,128 | Executables only |
+| Controller, base worker and Xray | 67,744,224 | Executables only |
 | wg | 97,648 | External tool, excludes libraries and kernel |
 | OpenVPN | 998,240 | External tool, excludes libraries |
 | OpenConnect | 71,984 | External tool, excludes libraries |
@@ -48,7 +48,7 @@ The complete installation with every optional engine, driver and library is unme
 
 ## Observed performance
 
-The 3273671 workstation run measured 42.16 ms to the first frame, 24.12 ms p95 over 40 page changes, 16,093,184 idle RSS bytes and 0.2% idle CPU. A managed connection took 274.27 ms including unlock and status polling. The foreground transfer sample recorded 16,809,984 controller and 23,572,480 worker RSS bytes. These are short local measurements.
+The 76b5df7 workstation run measured 41.01 ms to the first frame, 24.18 ms p95 over 40 page changes, 16,293,888 idle RSS bytes and 0.1% idle CPU. A managed connection took 277.85 ms including unlock and status polling. The foreground transfer sample recorded 17,010,688 controller and 23,592,960 worker RSS bytes. These are short local measurements.
 
 ### Historical comparison from 2c5038d
 

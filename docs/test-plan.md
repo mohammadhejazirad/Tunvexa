@@ -15,7 +15,8 @@ A checked item represents a narrow development result. Every gate remains open u
 - [x] Import a Clash select group over HTTPS, and Base64, sing-box and Xray records through the CLI. Reach the lab HTTP proxy using the imported settings. Verify filtering, tags, cloning, replacement and isolated encrypted export.
 - [x] Fetch through a live VLESS session with a direct route prohibition and authoritative lab DNS. Reject a rebind to loopback, malformed update and stopped proxy. Verify vault bytes survive rejection.
 - [x] Exercise the X11 clipboard with xclip and Xvfb, explicit failures for absent display and oversized input, mixed import, v2rayN parser limits and redacted backup.
-- [ ] Verify platform resolver changes, long-lived schedule behavior, URL rotation, advanced formats, provider semantics, file certificates, other clipboard backends and unknown-field preservation.
+- [x] Rotate private HTTPS URLs through the actual CLI and masked terminal. Check dry run, exact vault preservation on failure, discarded validators, simultaneous duplicate rejection, source and profile identity and replacement quota.
+- [ ] Verify platform resolver changes, long-lived schedule behavior, advanced formats, provider semantics, file certificates, other clipboard backends and unknown-field preservation.
 
 ## G2 — Data plane
 

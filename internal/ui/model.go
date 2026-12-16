@@ -144,13 +144,13 @@ func (m *model) ask(label string) tea.Cmd {
 	m.input.CharLimit = 4096
 	m.input.SetWidth(max(10, min(m.w-10, 52)))
 	m.input.Prompt = "> "
-	if label == subURL || label == proxyURL {
+	if label == subURL || label == proxyURL || label == replaceURL {
 		m.input.CharLimit = 8192
 	}
 	if label == manualURI {
 		m.input.CharLimit = 16384
 	}
-	if label == unlock || label == subURL || label == proxyURL || label == manualURI {
+	if label == unlock || label == subURL || label == proxyURL || label == replaceURL || label == manualURI {
 		m.input.EchoMode = textinput.EchoPassword
 	}
 	// Reserve a sentinel character to reject oversize pastes instead of using a truncated secret.
@@ -611,7 +611,7 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.pendingIDs = append(m.pendingIDs, id)
 		}
 		return m, m.ask(removeSelected)
-	case "d", "enter", "u", "/", "c", "i", "a", "r", "f", "p", "n", "x", "y", "b", "g", "*", "s", "v":
+	case "d", "enter", "e", "u", "/", "c", "i", "a", "r", "f", "p", "n", "x", "y", "b", "g", "*", "s", "v":
 		if m.cancel != nil {
 			m.notice = "Stop the foreground session before editing."
 			return m, nil
@@ -673,6 +673,13 @@ func (m *model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, m.ask(subName)
 		}
 		id := m.selected()
+		if key == "e" && m.page == 2 && id != "" {
+			if m.list.Subscriptions[m.row].Disabled {
+				m.notice = "Enable this subscription before changing its URL."
+				return m, nil
+			}
+			return m, m.ask(confirmURL)
+		}
 		if key == "x" && m.page == 2 && id != "" {
 			return m, m.ask(removeSource)
 		}

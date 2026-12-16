@@ -2,6 +2,14 @@
 
 **Release blocked.** All ten gates in the [acceptance register](test-plan.md) have open items. No production authorization, public version, tag, or release was created.
 
+## HTTPS subscription rotation
+
+The Linux amd64 controller from 76b5df7 has SHA-256 `e9555bb51fe964a57b6afb9c8647c67f0782d6298aae75b02c8dd7a327b6af3b`. The worker and helper still match 3273671. The updated [local inventory](package-sizes.json) covers 18 unsigned artifacts. The offline OSV run verified its positive control and found zero advisory matches in eight inventories. The real dashboard capture reproduced [the existing screenshot](dashboard.png) byte for byte. The independent 24-hour pair for this controller started at 2026-12-16T10:10:03+03:30 and is incomplete. Earlier controller trials cannot qualify this build.
+
+The [CLI and PTY trial](../scripts/cli-test.py) used a trusted private HTTPS endpoint. It checked the unchanged encrypted file on preview and three failed submissions, discarded HTTP validators, new provider quota, retained profile identity, hidden replacement URL, terminal confirmation and subsequent readback from another process. The [race test](../internal/app/subscription_test.go) checked a concurrent second source claiming the URL while a download was in flight. The [isolated network trial](../scripts/network-test.py) prohibited direct provider access and observed the replacement endpoint receiving requests through live VLESS. The preview left the vault intact. Commit and subsequent refresh reached the new URL. Malformed content, DNS rebinding, changing the saved route and losing the proxy all failed safely. No public subscriber credentials were used.
+
+Rebuilding the three executables for the rerun produced identical hashes. The stock proxy matrix and 100-cycle stress test passed, as did the systemd KVM provisioning, managed network and reboot checks on Linux amd64.
+
 ## Recovery provisioning in KVM
 
 At eb391f9, `make systemd-vm` installed the helper and both units from separate inputs with [tunvexa-provision](installation.md#internal-recovery-service-provisioning). The Linux amd64 executable was 1,888,416 bytes with SHA-256 `f15460ae266f453654486d81a0094a018f8de9d5df7e879182737f7464b281b4`. The client, worker and helper matched 3273671 byte for byte, so the two ongoing proxy workloads retain their build identity. The separate provisioning command never runs inside those workloads. Two independent Linux arm64 helper builds produced SHA-256 `0b9914c993f9b8e33c4b6fd96ee7454202dcd6a9fe8bb2ff47ec006dc919fc56`. ARM64 service operation remains untested.

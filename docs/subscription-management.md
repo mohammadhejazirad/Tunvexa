@@ -15,6 +15,8 @@ tunvexa subs watch "$id" --direct
 
 `--direct` and `--via-proxy` must be chosen explicitly. A failed refresh leaves the previous profiles in place. `--keep-profiles` removes the source and keeps each profile as a local copy with the same ID, label, and favorite flag. `KEEP` does the same from the subscription screen. `DELETE` removes the profiles as well.
 
+Use [URL rotation](subscriptions.md#replace-a-url-or-token) to update an encrypted token or source URL without recreating matching profiles.
+
 `disable` blocks refresh and `subs watch` for that source. Enabling it does not fetch by itself.
 
 `subs watch` is a foreground schedule. Closing the TUI does not start a hidden refresh loop. Run `subs watch` under the same user if unattended refresh is required. The idle daemon does not unlock the vault and therefore does not refresh subscriptions.

@@ -24,7 +24,7 @@ func (o *options) validate() error {
 		"profiles add": "stdin file dry-run format group", "profiles clone": "name", "profiles tag": "name", "profiles group": "name",
 		"profiles export": "file encrypted yes", "profiles edit": "file stdin format yes", "profiles favorite": "",
 		"profiles rename": "name", "profiles delete": "yes", "profiles delete-all": "yes file", "profiles copy-address": "", "profiles copy-share": "yes", "profiles test": "probe auth-file",
-		"subs list": "", "subs add": "name stdin direct via-proxy allow-private yes interval timeout group format", "subs show": "", "subs refresh": "direct via-proxy dry-run", "subs watch": "direct via-proxy", "subs remove": "yes keep-profiles", "subs enable": "", "subs disable": "",
+		"subs rotate": "stdin direct via-proxy dry-run yes", "subs list": "", "subs add": "name stdin direct via-proxy allow-private yes interval timeout group format", "subs show": "", "subs refresh": "direct via-proxy dry-run", "subs watch": "direct via-proxy", "subs remove": "yes keep-profiles", "subs enable": "", "subs disable": "",
 		"import": "stdin file clipboard dry-run format group", "ip": "refresh", "migrate": "file dry-run", "settings show": "", "settings set": "name value",
 		"run": "profile mode probe dry-run auth-file", "routing show": "", "recover": "yes", "daemon run": "", "reconnect": "", "service status": "", "connect": "profile mode probe dry-run daemon auto-reconnect auth-file plan yes", "proxy env": "shell", "proxy gnome": "yes", "proxy gnome-restore": "yes", "status": "watch", "disconnect": "",
 	}
@@ -78,6 +78,9 @@ func (o *options) validate() error {
 		return invalid
 	}
 	if o.has("theme") && o.flags["theme"] != "light" && o.flags["theme"] != "native" && o.flags["theme"] != "midnight" {
+		return invalid
+	}
+	if command == "subs rotate" && (len(o.words) != 3 || !o.has("stdin") || o.has("yes") == o.has("dry-run") || o.has("direct") == o.has("via-proxy")) {
 		return invalid
 	}
 	if command == "subs add" || command == "subs refresh" || command == "subs watch" {

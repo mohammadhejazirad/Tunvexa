@@ -31,6 +31,20 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
+        if self.path.startswith("/rotated?"):
+            if self.headers.get("If-None-Match") == "rotated":
+                self.send_response(304)
+                self.end_headers()
+                return
+            if self.headers.get("If-None-Match") or self.headers.get("If-Modified-Since"):
+                self.send_error(400)
+                return
+            self.send_response(200)
+            self.send_header("ETag", "rotated")
+            self.send_header("Subscription-Userinfo", "total=200")
+            self.end_headers()
+            self.wfile.write(self.server.feed)
+            return
         if self.path.startswith("/subscription?"):
             if self.headers.get("If-None-Match") == "first":
                 self.send_response(304)
@@ -39,6 +53,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 return
             self.send_response(200)
             self.send_header("ETag", "first")
+            self.send_header("Last-Modified", "Tue, 01 Dec 2026 12:00:00 GMT")
             self.send_header("Subscription-Userinfo", "total=100; upload=0")
             self.end_headers()
             self.wfile.write(self.server.feed)
@@ -135,7 +150,59 @@ proxy-groups:
         assert call("subs", "show", sid) == meta
         assert call("subs", "refresh", sid, "--direct")["unchanged"]
         assert call("subs", "show", sid)["quota"] == {"total": 100, "upload": 0, "download": 47}
+        previous = call("profiles", "list", "--group", "Team")[0]["id"]
+        vault = directory / "storage/profiles.vault"
+        snapshot = vault.read_bytes()
+        new_url = feed.replace(b"/subscription?", b"/rotated?") + b"-new"
+        rotate = ("subs", "rotate", sid, "--stdin", "--direct")
+        for candidate in (feed, feed.replace(b"127.0.0.1", b"127.0.0.2"),
+                          feed.replace(b"/subscription?", b"/bad?")):
+            failure = subprocess.run([*args, "--json", *rotate, "--yes"], input=candidate,
+                                     capture_output=True, timeout=10, env=env)
+            assert failure.returncode and not failure.stderr and password.encode() not in failure.stdout
+            assert not json.loads(failure.stdout)["ok"] and vault.read_bytes() == snapshot
+        assert call(*rotate, "--dry-run", data=new_url)["dry_run"]
+        assert vault.read_bytes() == snapshot
+        assert call(*rotate, "--yes", data=new_url)["source_id"] == sid
+        assert call("subs", "show", sid)["quota"] == {"total": 200}
+        assert call("subs", "refresh", sid, "--direct")["unchanged"]
+        assert password.encode() not in vault.read_bytes()
         members = call("profiles", "list", "--group", "Team")
+        assert members[0]["id"] == previous
+        print("PASS HTTPS URL rotation, validator isolation, rollback, private address pin and stable IDs")
+        # Rotate back from the actual terminal. Retain no terminal contents on failure.
+        master, slave = pty.openpty()
+        try:
+            termios.tcsetwinsize(slave, (30, 110))
+            dashboard = subprocess.Popen([binary, "--ascii", "--no-color", "--portable",
+                                          "--data-dir", directory / "storage", "--passphrase-file", passfile],
+                                         stdin=slave, stdout=slave, stderr=slave, start_new_session=True,
+                                         env=dict(env, TERM="xterm-256color"))
+            try:
+                for prompt, keys in [(b"Open Profiles to select", b"3"), (b"Change URL", b"e"),
+                                     (b"Type CHANGE", b"CHANGE\r"), (b"New HTTPS URL", feed + b"\r"),
+                                     (b"URL updated", b"q")]:
+                    captured = bytearray()
+                    deadline = time.monotonic() + 8
+                    while prompt not in captured:
+                        if dashboard.poll() is not None or time.monotonic() > deadline or len(captured) > 1 << 20:
+                            raise RuntimeError("Missing subscription prompt " + prompt.decode())
+                        if select.select([master], [], [], .1)[0]:
+                            captured.extend(os.read(master, 16384))
+                        assert password.encode() not in captured and b"/subscription?" not in captured
+                    os.write(master, keys)
+                assert dashboard.wait(timeout=5) == 0
+            finally:
+                if dashboard.poll() is None:
+                    dashboard.kill()
+                dashboard.wait(timeout=5)
+        finally:
+            os.close(slave)
+            os.close(master)
+        assert call("subs", "show", sid)["quota"] == {"total": 100, "upload": 0}
+        assert call("profiles", "list", "--group", "Team")[0]["id"] == previous
+        print("PASS terminal confirmation, masked URL replacement and persisted source")
+
         assert len(members) == 1 and members[0]["groups"] == ["Office", "Team"]
         assert call("profiles", "test", members[0]["id"], "--probe", url, "--http-port",
                     str(http_port), "--socks-port", str(socks))["state"] == "Disconnected"

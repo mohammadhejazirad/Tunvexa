@@ -134,6 +134,16 @@ func (m *model) content(w, h int) []string {
 		if m.field == testProbe {
 			summary = "Opens both listeners briefly. Use your own endpoint."
 		}
+		if (m.field == confirmURL || m.field == replaceURL) && m.selected() != "" {
+			sub := m.list.Subscriptions[m.row]
+			route := "Direct"
+			if sub.ViaProxy {
+				route = "Verified proxy"
+			} else if sub.Private {
+				route = "Private direct"
+			}
+			summary = route + " / " + m.plain(sub.Name)
+		}
 		if m.field == subURL || m.field == proxyURL {
 			summary = "Only submit an HTTPS subscription you trust."
 		}
@@ -309,7 +319,7 @@ func (m *model) content(w, h int) []string {
 				rows = append(rows, s)
 			}
 		} else {
-			rows = append(rows, "a Add directly   p Add via verified proxy", "r Refresh   v Preview   x Remove   (saved route)", "")
+			rows = append(rows, "a Add directly   p Add via verified proxy", "r Refresh   v Preview   e Change URL   x Remove", "")
 			if m.row < len(m.list.Subscriptions) {
 				sub := m.list.Subscriptions[m.row]
 				detail := sub.Format + " / " + sub.NextCheck.UTC().Format("2006-01-02 15:04 UTC")

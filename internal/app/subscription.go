@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	jitter "math/rand/v2"
+	"net/url"
 	"strings"
 	"time"
 
@@ -95,6 +96,51 @@ func (s Store) Subscribe(ctx context.Context, name, raw string, opts Subscriptio
 	return s.download(ctx, src, false, opts.ViaProxy)
 }
 
+// RotateSubscription replaces a source URL only after a full validated
+// snapshot. Never forward provider validators to a replacement URL.
+func (s Store) RotateSubscription(ctx context.Context, id, raw string, dry, viaProxy bool) (Diff, error) {
+	var src source
+	err := s.transaction(false, func(st *snapshot) error {
+		found := false
+		for _, v := range st.Sources {
+			if v.URL == raw {
+				return domain.Fail(domain.Invalid, "Subscription already exists.")
+			}
+			if v.Meta.ID == id {
+				src = v
+				found = true
+			}
+		}
+		if !found {
+			return missing
+		}
+		src.defaults()
+		if err := src.validate(); err != nil {
+			return err
+		}
+		if src.Meta.ViaProxy != viaProxy {
+			return domain.Fail(domain.Policy, "Select the subscription's saved fetch route for URL changes.")
+		}
+		old := src.URL
+		src.URL, src.Modified, src.ETag = raw, "", ""
+		if err := src.validate(); err != nil {
+			return err
+		}
+		if src.Meta.Private {
+			previous, _ := url.Parse(old)
+			replacement, _ := url.Parse(raw)
+			if previous.Host != replacement.Host {
+				return domain.Fail(domain.Policy, "Private URL changes require the same approved address and port.")
+			}
+		}
+		return nil
+	})
+	if err != nil {
+		return Diff{}, err
+	}
+	return s.download(ctx, src, dry, viaProxy)
+}
+
 func (s Store) download(ctx context.Context, src source, dry, viaProxy bool) (Diff, error) {
 	if src.Meta.Disabled {
 		return Diff{}, domain.Fail(domain.Policy, "Subscription is disabled. Enable it before refreshing.")
@@ -180,7 +226,7 @@ func (s Store) refresh(ctx context.Context, src source, dry bool, fetch fetcher)
 		for i, v := range state.Sources {
 			if v.Meta.ID == src.Meta.ID {
 				idx = i
-				break
+				continue
 			}
 			if v.URL == src.URL {
 				return domain.Fail(domain.Invalid, "Subscription already exists.")
