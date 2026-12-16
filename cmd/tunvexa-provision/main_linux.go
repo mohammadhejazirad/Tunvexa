@@ -207,6 +207,11 @@ func run(args []string) error {
 			return errConflict
 		}
 	}
+	if args[0] == "install" {
+		if err := localIdentities(); err != nil {
+			return err
+		}
+	}
 	items, err := payload(filepath.Dir(exe))
 	if err != nil {
 		return err

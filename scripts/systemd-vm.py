@@ -1,5 +1,6 @@
 """Boot an isolated systemd guest twice to exercise the installed user unit."""
 import base64
+import gzip
 import hashlib
 import json
 import uuid
@@ -77,7 +78,7 @@ export PATH=/usr/bin:/usr/sbin:/bin HOME=/home/lab XDG_RUNTIME_DIR=/run/user/100
 grep -qw tvxlab=systemd /proc/cmdline
 test "$(cat /proc/1/comm)" = systemd
 trap 'echo TVX_SYSTEMD_FAIL; poweroff -f' EXIT
-user() { /usr/bin/setpriv --reuid=1000 --regid=1000 --groups=1003 --no-new-privs "$@"; }
+user() { /usr/bin/setpriv --reuid=1000 --regid=1000 --init-groups --no-new-privs "$@"; }
 manager() { user /usr/bin/systemctl --user --no-pager "$@"; }
 app="$HOME/.local/lib/tunvexa/tunvexa"
 unit=tunvexad.service
@@ -110,6 +111,10 @@ wait_idle() {
     echo "No verified idle user daemon"
     exit 1
 }
+memory() {
+    awk -v point="$1" '/^MemTotal:/ {total=$2} /^MemAvailable:/ {available=$2}
+        END {print "TVX_SYSTEMD_KIB", point, total, available}' /proc/meminfo
+}
 boot=$(cat /proc/sys/kernel/random/boot_id)
 systemctl --version | head -1
 recovery() {
@@ -119,6 +124,33 @@ recovery() {
     helper=/usr/libexec/tunvexa-helper
     service=/etc/systemd/system/tunvexa-network@.service
     listener=/etc/systemd/system/tunvexa-network.socket
+    accounts=/lab/tunvexa-sysusers.conf
+    reject 1 "$provision" install --yes
+    systemd-sysusers --dry-run "$accounts"
+    ! grep -q '^tunvexa-' /etc/passwd || exit 1
+    ! grep -q '^tunvexa-' /etc/group || exit 1
+    systemd-sysusers "$accounts"
+    grep -q '^tunvexa-net:!' /etc/shadow
+    grep -Eq '^tunvexa-control:x:[0-9]+:$' /etc/group
+    netuid=$(id -u tunvexa-net)
+    netgid=$(id -g tunvexa-net)
+    controlgid=$(awk -F: '$1=="tunvexa-control"{print $3}' /etc/group)
+    export netuid netgid controlgid
+    test "$netuid" -gt 0 && test "$netgid" -gt 0 && test "$controlgid" -gt 0 || exit 1
+    test "$controlgid" != "$netgid"
+    before=$(sha256sum /etc/passwd /etc/group /etc/shadow)
+    systemd-sysusers "$accounts"
+    test "$before" = "$(sha256sum /etc/passwd /etc/group /etc/shadow)"
+    cp /etc/group /run/saved-group
+    echo "foreign:x:$netgid:" >>/etc/group
+    reject 1 "$provision" install --yes
+    cp /run/saved-group /etc/group
+    echo "foreign:x:12341:tunvexa-net" >>/etc/group
+    reject 1 "$provision" install --yes
+    cp /run/saved-group /etc/group
+    test ! -e "$helper"
+    systemd-sysusers --inline 'm lab tunvexa-control'
+    echo "PASS dynamic service identities, locked login, empty access group, repeat and conflict checks"
     reject 1 user "$provision" install --yes
     reject 1 "$provision" install
     "$provision" install --dry-run
@@ -147,32 +179,32 @@ recovery() {
     reject 3 user /lab/tunvexa recover --yes
     mkdir -p "$state"
     chmod 700 "$state"
-    chown 1002:1002 "$state"
+    chown "$netuid:$netgid" "$state"
     policy=/etc/tunvexa-network/policy.json
     mkdir /etc/tunvexa-network
-    chown 0:1002 /etc/tunvexa-network
+    chown "0:$netgid" /etc/tunvexa-network
     chmod 750 /etc/tunvexa-network
     printf %s '{"Version":1,"UID":1000,"SSH":"192.0.2.2 34219 192.0.2.1 43210","Policy":{"Endpoint":"192.0.2.2:14443","MTU":1400,"Include":null,"Confirmation":0}}' >"$policy"
     chmod 640 "$policy"
-    chown 0:1002 "$policy"
+    chown "0:$netgid" "$policy"
     systemctl start tunvexa-network.socket
     test -S "$socket"
     reject 1 "$provision" uninstall --yes
-    test "$(stat -c %u:%g:%a "$socket")" = "0:1003:660"
+    test "$(stat -c %u:%g:%a "$socket")" = "0:$controlgid:660"
     reject 4 /usr/bin/setpriv --reuid=1001 --regid=1001 --clear-groups --no-new-privs /lab/tunvexa recover --yes
-    reject 4 /usr/bin/setpriv --reuid=1001 --regid=1001 --groups=1003 --no-new-privs /lab/tunvexa recover --yes
+    reject 4 /usr/bin/setpriv --reuid=1001 --regid=1001 --groups="$controlgid" --no-new-privs /lab/tunvexa recover --yes
     user /lab/tunvexa recover --yes --json | grep -q 'No network recovery journal'
     reject 1 user cat "$policy"
-    reject 1 /usr/bin/setpriv --reuid=1002 --regid=1002 --clear-groups --no-new-privs test -w "$policy"
+    reject 1 /usr/bin/setpriv --reuid="$netuid" --regid="$netgid" --clear-groups --no-new-privs test -w "$policy"
     cp "$policy" "$state/policy.json"
-    chown 1002:1002 "$state/policy.json"
+    chown "$netuid:$netgid" "$state/policy.json"
     chmod 600 "$state/policy.json"
     chmod 660 "$policy"
     reject 4 user /lab/tunvexa recover --yes
     chmod 640 "$policy"
-    chown 1002:1002 "$policy"
+    chown "$netuid:$netgid" "$policy"
     reject 4 user /lab/tunvexa recover --yes
-    chown 0:1002 "$policy"
+    chown "0:$netgid" "$policy"
     mv "$policy" "$policy.saved"
     reject 4 user /lab/tunvexa recover --yes
     ln -s "$policy.saved" "$policy"
@@ -186,7 +218,7 @@ recovery() {
     /bin/sh /lab/recovery-guest.sh
     printf corrupted >"$state/network.json"
     chmod 600 "$state/network.json"
-    chown 1002:1002 "$state/network.json"
+    chown "$netuid:$netgid" "$state/network.json"
     reject 7 user /lab/tunvexa recover --yes
     test "$(cat "$state/network.json")" = corrupted
     systemctl stop tunvexa-network.socket
@@ -211,7 +243,9 @@ recovery() {
     echo "PASS systemd recovery socket, independent service UID, no journal, foreign UID and corruption refusal"
 }
 if [ ! -f /home/first ]; then
+    memory cold
     recovery
+    memory exercised
     user /lab/tunvexa install --user --yes
     user "$app" engines verify
     reject 4 user "$app" service start --user --json
@@ -249,6 +283,7 @@ else
     test "$(cat /home/first)" != "$boot"
     manager is-enabled "$unit"
     wait_idle 0
+    memory restarted
     echo "PASS auto-start after reboot in a fresh systemd user manager"
     old="$current"
     manager kill --signal=KILL --kill-whom=main "$unit"
@@ -346,7 +381,7 @@ def populate(root, out):
 
     put(Path("/etc/protocols"))
     populate_modules(root)
-    for name in ("/usr/bin/getconf", "/usr/bin/ip", "/usr/bin/ss", "/usr/sbin/nft", "/usr/bin/ssh", "/usr/bin/ssh-keygen",
+    for name in ("/usr/bin/systemd-sysusers", "/usr/sbin/nologin", "/usr/bin/getconf", "/usr/bin/ip", "/usr/bin/ss", "/usr/sbin/nft", "/usr/bin/ssh", "/usr/bin/ssh-keygen",
                  "/usr/bin/unshare", "/usr/bin/nsenter", "/usr/lib/x86_64-linux-gnu/libseccomp.so.2", "/usr/lib/x86_64-linux-gnu/libmount.so.1", "/usr/lib/x86_64-linux-gnu/libkmod.so.2",
                  "/usr/lib/x86_64-linux-gnu/libcap.so.2", "/usr/bin/systemctl", "/usr/bin/setpriv", "/usr/lib/systemd/systemd",
                  "/usr/lib/systemd/systemd-executor", "/usr/lib/systemd/systemd-shutdown"):
@@ -366,13 +401,13 @@ def populate(root, out):
     for name in ("tunvexa", "tunvexa-core", "network.test", "lab-server-systemd"):
         shutil.copyfile(out / name, root / "lab" / name)
     (root / "usr/libexec").mkdir(exist_ok=True)
-    for name in ("tunvexa-network.socket", "tunvexa-network@.service", "tunvexa-helper", "tunvexa-provision"):
+    for name in ("tunvexa-sysusers.conf", "tunvexa-network.socket", "tunvexa-network@.service", "tunvexa-helper", "tunvexa-provision"):
         shutil.copyfile(out / name, root / "lab" / name)
     shutil.copyfile("/usr/bin/busybox", root / "bin/busybox")
     (root / "bin/sh").symlink_to("busybox")
     for name, value in {
-        "etc/passwd": "root:x:0:0:root:/root:/bin/sh\nlab:x:1000:1000:lab:/home/lab:/bin/sh\ntunvexa-net:x:1002:1002:guard:/var/lib/tunvexa-network:/bin/false\n",
-        "etc/group": "root:x:0:\nlab:x:1000:\ntunvexa-control:x:1003:lab\ntunvexa-net:x:1002:\n",
+        "etc/passwd": "root:x:0:0:root:/root:/bin/sh\nlab:x:1000:1000:lab:/home/lab:/bin/sh\n",
+        "etc/group": "root:x:0:\nlab:x:1000:\n",
         "etc/nsswitch.conf": "passwd: files\ngroup: files\nhosts: files\n",
         "etc/os-release": 'NAME="Tunvexa systemd lab"\nID=tvxlab\n',
         "etc/machine-id": secrets.token_hex(16) + "\n",
@@ -388,7 +423,7 @@ def populate(root, out):
                        or item.name == "init" or item.name.endswith(".so") or ".so." in item.name else 0o644)
 
 
-    for name in ("tunvexa-network.socket", "tunvexa-network@.service"):
+    for name in ("tunvexa-sysusers.conf", "tunvexa-network.socket", "tunvexa-network@.service"):
         (root / "lab" / name).chmod(0o644)
 
     # Ephemeral TLS and profile material exists only in this guest image.
@@ -419,6 +454,9 @@ def populate(root, out):
 
 
 def main(out, kernel):
+    ram = os.getenv("TVX_GUEST_MIB", "1536")
+    if ram not in {"512", "1024", "1536"}:
+        sys.exit("TVX_GUEST_MIB must be 512, 1024 or 1536")
     if (not __debug__ or not os.geteuid()
             or hashlib.sha256(kernel.read_bytes()).hexdigest() != KERNEL):
         sys.exit("Run unprivileged with assertions and the verified lab kernel")
@@ -432,11 +470,17 @@ def main(out, kernel):
         with image.open("wb") as stream:
             sp.run(["cpio", "--null", "--quiet", "-o", "-H", "newc", "--owner=0:0"],
                    input=files, stdout=stream, cwd=root, check=True)
+        # Reduce transient memory pressure before PID 1 starts on both boots.
+        if ram in {"512", "1024"}:
+            compressed = work / "lab.cpio.gz"
+            with image.open("rb") as src, gzip.open(compressed, "wb", compresslevel=1) as dst:
+                shutil.copyfileobj(src, dst)
+            image = compressed
         with (work / "home.ext4").open("xb") as file:
             file.truncate(128 << 20)
         sp.run(["/usr/sbin/mke2fs", "-t", "ext4", "-q", work / "home.ext4"], check=True)
         args = ["qemu-system-x86_64", "-nodefaults", "-enable-kvm", "-cpu", "host", "-smp", "2",
-                "-m", "1536", "-nic", "none", "-drive", "if=virtio,format=raw,file=home.ext4",
+                "-m", ram, "-nic", "none", "-drive", "if=virtio,format=raw,file=home.ext4",
                 "-display", "none", "-serial", "stdio", "-kernel", kernel, "-initrd", image,
                 "-append", "console=ttyS0 quiet tvxlab=systemd"]
         with (work / "serial").open("w+b") as serial:
@@ -451,7 +495,14 @@ def main(out, kernel):
                 for line in data.splitlines():
                     if "terminal_linux_test.go:" in line or line.startswith(('{"schema_version"', "systemd ", "TVX_SYSTEMD_", "PASS ", "Verified sing-box")):
                         print(ascii(line)[1:-1])
-        if (data.count("PASS verified inactive recovery helper") != 1
+        samples = re.findall(r"^TVX_SYSTEMD_KIB (\w+) (\d+) (\d+)$", data, re.MULTILINE)
+        if ([stage for stage, _, _ in samples] != ["cold", "exercised", "restarted"]
+                or any(not (0 < int(avail) <= int(total) <= int(ram) * 1024
+                            and int(total) > int(ram) * 768) for _, total, avail in samples)
+                or re.search(r"Out of memory:|oom-kill:|invoked oom-killer|Kernel panic|Killed process \d+", data)):
+            sys.exit("Missing or invalid systemd guest memory sample or kernel OOM")
+        if (data.count("PASS dynamic service identities") != 1
+                or data.count("PASS verified inactive recovery helper") != 1
                 or data.count("PASS administrator policy") != 1 or "TVX_SYSTEMD_FAIL" in data or "PASS managed tunnel rollback" not in data
                 or "PASS installed user unit supervised split tunnel" not in data
                 or any(data.splitlines().count("PASS approved tunnel " + label) != 1 for label in EXTRA)

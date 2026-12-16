@@ -75,6 +75,7 @@ A checked item represents a narrow development result. Every gate remains open u
 - [x] Reject malformed local tar and ZIP payloads, unexpected Linux package paths, ownership, permissions, extended attributes and DEB hooks. Test staging collisions, disabled assertions and altered inventories. Rebuild all 18 packages and validate the separate Xray archive.
 - [x] Verify per-user MSI installation, execution, missing worker repair and removal on [both Windows architectures](packaging.md).
 - [x] Install, launch, repair by reinstall and clean up unsigned PKGs and receipts on [both macOS architectures](packaging.md).
+- [x] Create locked local service identities with systemd-sysusers in KVM, verify repeat execution and an empty control group, and reject missing identities, group ID collisions and extra helper memberships.
 - [x] Provision the pinned recovery helper and inactive systemd units in KVM. Reject modified input, an active socket, a journal, symlinks and foreign units. Verify repeated removal and policy retention.
 - [ ] Exercise signed offline bundles, archive attacks, downgrade and replay controls, native package installation, reinstall, upgrade, rollback, migration, repair, uninstall, purge and preservation of secrets. Include service managers, no-init Linux, FUSE fallback and all six target architectures.
 

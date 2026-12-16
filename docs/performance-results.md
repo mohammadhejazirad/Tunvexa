@@ -65,3 +65,35 @@ Three separate runs of the [systemd VM](network-recovery.md#daemon-controlled-tu
 | VMess split | Worker | 24,010,752–24,272,896 | 0.000 |
 
 The test reads VmRSS at the end and uses the change in process and waited-for child CPU ticks divided by CLK_TCK and elapsed boot time. It includes a lease renewal. Each process has its own address space and some pages may be shared. These short observations cannot predict a full day under load.
+
+## Rotation build under constrained memory
+
+The controller, worker and helper in both network guests matched the [76b5df7 build](release-evidence.md#https-subscription-rotation) byte for byte. Run `make network-vm` with the pinned kernel and one private output directory per TVX_GUEST_MIB value. Both guests completed two deep sleeps, a reboot with an active lease, verified SSH continuity and fresh logins, and restoration. Available memory describes the whole VM at each checkpoint. CPU is per process as a percentage of one vCPU. The 30-second connection sample followed the transfer tests.
+
+| Network trial | 512 MiB | 1,024 MiB |
+|---|---:|---:|
+| Cold / exercised / restored available KiB | 238,728 / 219,576 / 226,440 | 656,444 / 621,352 / 635,000 |
+| First frame / page-change p95, ms | 39.76 / 24.43 | 39.33 / 23.99 |
+| Idle dashboard RSS bytes / CPU | 17,043,456 / 0.4% | 17,174,528 / 0.2% |
+| Managed connect including unlock and polling, ms | 305.79 | 296.53 |
+| Daemon / worker RSS bytes | 14,000,128 / 23,531,520 | 14,036,992 / 23,191,552 |
+| Daemon / worker CPU | 0.033% / 0.033% | 0.033% / 0.033% |
+| Daemon / worker file descriptors | 11 / 9 | 11 / 9 |
+| Matched relay / managed local HTTPS, median MB/s | 350.65 / 356.70 | 358.82 / 352.33 |
+| Carrier outage / recovery, seconds | 33.13 / 1.30 | 33.25 / 1.17 |
+
+These figures describe traffic inside a lab. The direction of the throughput difference varied between trials.
+
+### Installed service trials
+
+Use `TVX_GUEST_MIB=512 make systemd-vm LAB_KERNEL="$kernel"` and repeat with 1024. The default remains 1536. The systemd guest is separate from the network guest above. It boots a private initramfs twice with a persistent test home and measures available KiB before provisioning, after recovery and after the user service restarts on a new boot. Each run also samples daemon, helper and worker RSS during 11 seconds of managed traffic. A sum of RSS counts shared pages more than once.
+
+| systemd trial | 512 MiB | 1,024 MiB |
+|---|---:|---:|
+| Cold / exercised / restarted available KiB | 290,164 / 277,920 / 264,892 | 786,772 / 772,788 / 785,392 |
+| Full VLESS daemon / helper / worker RSS bytes | 14,229,504 / 8,478,720 / 23,764,992 | 15,187,968 / 8,839,168 / 23,642,112 |
+| Full VLESS daemon / helper / worker CPU | 0.000% / 0.455% / 0.091% | 0.000% / 0.364% / 0.091% |
+| Split VMess daemon / helper / worker RSS bytes | 13,295,616 / 8,867,840 / 24,231,936 | 13,377,536 / 8,765,440 / 24,076,288 |
+| Split VMess daemon / helper / worker CPU | 0.000% / 0.636% / 0.091% | 0.000% / 0.545% / 0.000% |
+
+The first 1,024 MiB run with an uncompressed initramfs failed on reboot. Kernel 7.0.0-48-generic reported a memory deadlock during BTF initialization before userspace. Its memory dump simultaneously reported 204,288 free CMA pages and zero pages reserved for CMA. The cause remains unresolved. The launcher now compresses the image at both restricted memory sizes and rejects kernel panic, OOM or missing memory checkpoints. The figures above come from successful complete runs with compressed images. This change only affects the KVM lab.

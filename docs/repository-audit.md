@@ -2,7 +2,17 @@
 
 The read-only GitHub review covers [mohammadhejazirad/Tunvexa](https://github.com/mohammadhejazirad/Tunvexa) at the refs below. Remote counts describe the snapshot before the local workflow work in c7249a3. Recheck them before merging.
 
-## Branches and checks
+## Protected main at f3475ee
+
+[PR 15](https://github.com/mohammadhejazirad/Tunvexa/pull/15) merged after [required verification](https://github.com/mohammadhejazirad/Tunvexa/actions/runs/49737688845). Its [push build](https://github.com/mohammadhejazirad/Tunvexa/actions/runs/49738751971) runs separately. The preceding [bfd24c3 push](https://github.com/mohammadhejazirad/Tunvexa/actions/runs/49736947024) passed. Downloading and validating the 20 packages reproduced both catalog files exactly. The packages totalled 263,854,611 bytes with a maximum unpacked payload of 35,642,404 bytes. The [release workflow](https://github.com/mohammadhejazirad/Tunvexa/actions/runs/49737983804) skipped publication.
+
+At this snapshot the six remote feature heads for GNOME proxy, managed HTTPUpgrade, native packages, system policy, helper provisioning and subscription rotation were all ancestors of main. The local stock-network-trials branch was also integrated. The only commit unique to development/linux-supervision was the merge 4f04d93. Merging it with f3475ee produced the identical main tree. The service-identities branch includes that merge history. No history was rewritten.
+
+The two Actions proposals passed on bfd24c3 at [dbc2844](https://github.com/mohammadhejazirad/Tunvexa/actions/runs/49737254367) and [ad56627](https://github.com/mohammadhejazirad/Tunvexa/actions/runs/49737239237). On f3475ee all eight proposal snapshots merged textually in isolated trees. The six Go candidates were each rebuilt twice for the two Linux architectures. Brotli and Compress changed worker and peer hashes. Both gRPC candidates changed peer hashes. All six failed the existing [pin verifier](../scripts/engine-pins.py). No dependency or trusted digest changed.
+
+Main requires an up-to-date PR and the GitHub Actions check Tunvexa required verification, including for administrators. Branch deletion and force pushes are disabled. The release gates remain open. See [current coverage](compatibility.md), [residual work](test-plan.md) and [the planning estimate](#planning-estimate).
+
+## Historical baseline before integration
 
 The public repository had ten remote branches, two corresponding local branches, eight open pull requests, no tags, no releases, no protected branches, no repository rulesets returned and no configured deployment environments. The Actions default token was read-only. The sole retained artifact was an internal evidence archive of 27,031 bytes.
 
@@ -31,7 +41,7 @@ Read-only sources included git ls-remote, gh api, gh pr list, workflow jobs and 
 | main lab peer | 40,845,472 | 3ff581e904df6c36 |
 | Both gRPC lab peers | 40,841,376 | fa70102b9a097786 |
 
-## Delivery risks from source review
+## Historical delivery risks at 504457c
 
 - The [Linux process adapter](../internal/engine/process_linux.go) checks the architecture, identity and digest. Only Linux amd64 passes the architecture test. [Other platforms](../internal/engine/process_other.go) reject the engine and daemon. Their [installer](../internal/installation/install_other.go) and [network adapter](../internal/network/plan_other.go) also return unsupported. Building a ZIP, MSI or Mach-O file cannot activate these paths.
 - The [network plan](../internal/network/plan_linux.go) requires an installed service. The [controlled activation tests](network-recovery.md) provision their own policy in KVM. Ordinary user installation does not supply that policy. The corporate VPN adapters still need installed policy integration.
@@ -39,7 +49,7 @@ Read-only sources included git ls-remote, gh api, gh pr list, workflow jobs and 
 - Stock Trojan HTTPUpgrade failed five of 350 trials in the latest [recorded trial](trojan-trials.json). The regular local matrix uses a corrected lab peer. Both 24-hour workloads were incomplete at review. New runtime hashes require new long-running evidence.
 - The public default branch still runs the older CI. A green run there cannot qualify 504457c. Use a reviewed development-to-main PR, protect main, require the relevant checks and establish production approval rules before enabling the [release process](release-process.md). Public repository Actions artifacts may be accessible to readers. Exclude credentials, privileged lab inputs and any files lacking distribution rights.
 
-## Local rerun
+## Local rerun at 504457c
 
 The fresh 504457c source archive passed `make check integration matrix stress` on Linux amd64. The controller and worker SHA-256 values matched the [development evidence](release-evidence.md). The generated protocol report matched byte for byte. The 100-cycle test ended with seven descriptors and two goroutines. The package check rebuilt the 14 archive and Linux outputs, both MSI packages and both AppImages, verified downloaded runtime inputs, and ran the two Darwin staging checks. Required Apple installer inputs were absent and the full inventory check correctly failed. No native Windows or Apple trial or hosted run of the new workflow is claimed.
 
