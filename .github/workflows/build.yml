@@ -23,7 +23,8 @@ jobs:
       - name: Verify inventory and repeatable builds
         run: |
           python3 scripts/engine-pins.py
-          make measure OUT="$RUNNER_TEMP/build"
+          make measure helper-inventory OUT="$RUNNER_TEMP/build"
+          cmp docs/sbom-helper.cdx.json "$RUNNER_TEMP/build/helper-inventory/sbom.cdx.json"
           cmp docs/sbom.cdx.json "$RUNNER_TEMP/build/sbom.cdx.json"
           cmp THIRD_PARTY_NOTICES.md "$RUNNER_TEMP/build/THIRD_PARTY_NOTICES.md"
           git diff --exit-code -- go.mod go.sum go.work go.work.sum tools/core

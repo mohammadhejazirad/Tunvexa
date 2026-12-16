@@ -7,8 +7,9 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: internal-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  # Complete the catalog for every main push, even if another PR lands.
+  group: internal-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
   test:
     uses: ./.github/workflows/test.yml
