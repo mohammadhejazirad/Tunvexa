@@ -1,15 +1,15 @@
 # Development size and performance, 2026-12-16
 
-All sizes are decimal bytes for 2c5038d. The local build used Go 1.27.5, CGO disabled, trimpath, buildvcs disabled and stripped binaries. The worker uses with_quic and with_utls. Only the Linux amd64 worker is enabled by the runtime pin. See [build identities and reproduction](release-evidence.md).
+All sizes are decimal bytes for the internal 9974c78 build in the tables below. The local build used Go 1.27.5, CGO disabled, trimpath, buildvcs disabled and stripped binaries. The worker uses with_quic and with_utls. Linux amd64 and arm64 workers have runtime pins. See [build identities and reproduction](release-evidence.md).
 
 | Target | Controller | Worker | Executables combined | Decimal MB |
 |---|---:|---:|---:|---:|
-| Linux amd64 | 11,333,792 | 24,039,584 | 35,373,376 | 35.373 |
-| Linux arm64 | 10,354,848 | 22,151,328 | 32,506,176 | 32.506 |
-| Windows amd64 | 11,399,168 | 23,575,040 | 34,974,208 | 34.974 |
-| Windows arm64 | 10,314,752 | 21,112,320 | 31,427,072 | 31.427 |
-| macOS amd64 | 11,269,600 | 22,950,992 | 34,220,592 | 34.221 |
-| macOS arm64 | 10,403,314 | 21,300,514 | 31,703,828 | 31.704 |
+| Linux amd64 | 11,358,368 | 24,047,776 | 35,406,144 | 35.406 |
+| Linux arm64 | 10,485,920 | 22,151,328 | 32,637,248 | 32.637 |
+| Windows amd64 | 11,400,192 | 23,583,744 | 34,983,936 | 34.984 |
+| Windows arm64 | 10,316,800 | 21,120,512 | 31,437,312 | 31.437 |
+| macOS amd64 | 11,269,648 | 22,963,392 | 34,233,040 | 34.233 |
+| macOS arm64 | 10,403,362 | 21,300,674 | 31,704,036 | 31.704 |
 
 Every measured compressed base is below the 30 MB goal. All six executable pairs exceed that goal. The measured packages and current required files each fit within 50 MB. New mandatory components including helpers and drivers require a fresh size gate. [ADR 4](architecture.md) records the separate worker decision after a full upstream command and controller exceeded 50 MB. There is no UPX packing or mandatory runtime download for the Linux amd64 proxy.
 
@@ -19,26 +19,26 @@ The [machine-readable manifest](package-sizes.json) lists the exact filenames, h
 
 | Package | amd64 compressed | amd64 payload | arm64 compressed | arm64 payload |
 |---|---:|---:|---:|---:|
-| Linux .tar.gz | 13,769,255 | 35,592,405 | 12,339,947 | 32,725,205 |
-| Linux .deb | 14,020,942 | 35,592,649 | 12,622,026 | 32,725,449 |
-| Linux .rpm | 14,416,659 | 35,592,649 | 12,941,404 | 32,725,449 |
-| Linux .apk | 14,531,821 | 35,593,103 | 13,049,695 | 32,725,903 |
-| Linux .pkg.tar.zst | 13,911,300 | 35,592,649 | 12,448,926 | 32,725,449 |
-| Linux .AppImage | 13,621,752 | 35,609,038 | 12,208,648 | 32,741,838 |
-| Windows .zip | 13,671,409 | 35,184,187 | 12,011,157 | 31,637,051 |
-| Windows .msi | 14,367,744 | 35,184,187 | 12,660,736 | 31,637,051 |
-| macOS .tar.gz | 13,257,728 | 34,427,953 | 12,188,468 | 31,911,189 |
+| Linux .tar.gz | 13,782,534 | 35,625,771 | 12,381,087 | 32,856,875 |
+| Linux .deb | 14,028,894 | 35,626,015 | 12,665,942 | 32,857,119 |
+| Linux .rpm | 14,412,199 | 35,626,015 | 12,985,052 | 32,857,119 |
+| Linux .apk | 14,559,481 | 35,626,469 | 13,093,950 | 32,857,573 |
+| Linux .pkg.tar.zst | 13,885,948 | 35,626,015 | 12,470,335 | 32,857,119 |
+| Linux .AppImage | 13,629,944 | 35,642,404 | 12,241,416 | 32,873,508 |
+| Windows .zip | 13,675,280 | 35,194,513 | 12,013,406 | 31,647,889 |
+| Windows .msi | 14,345,728 | 35,194,513 | 12,653,056 | 31,647,889 |
+| macOS .tar.gz | 13,262,013 | 34,440,999 | 12,193,185 | 31,911,995 |
 
-The Linux amd64 portable archive plus extracted files totaled 49,361,660 logical bytes. Allocated space for the archive and extracted payload was 49,389,568 bytes using st_blocks during direct extraction. This excludes directory metadata, cache, build tools and unrelated activity. The separate Linux amd64 user installer wrote 35,373,660 logical bytes for both executables, marker and inactive unit. Full system installs on native targets, including signed macOS packages, remain unmeasured.
+The Linux amd64 portable archive plus extracted files totaled 49,408,305 logical bytes. Allocated space for the archive and extracted payload was 49,434,624 bytes using st_blocks during direct extraction. This excludes directory metadata, cache, build tools and unrelated activity. The separate Linux amd64 user installer wrote 35,406,428 logical bytes for both executables, marker and inactive unit. Full system installs on native targets, including signed macOS packages, remain unmeasured.
 
 | Separate Linux amd64 component | Bytes | Scope |
 |---|---:|---|
 | Recovery helper | 3,891,360 | Standalone isolated Linux build, excluded from all user packages |
-| Controller, worker and recovery helper | 39,264,736 | Executables only, excludes native tools and libraries |
+| Controller, worker and recovery helper | 39,297,504 | Executables only, excludes native tools and libraries |
 | Optional Xray archive | 12,213,324 | Includes notices, SBOM, build files and module lock |
 | Extracted Xray archive | 32,547,497 | All regular files |
 | Xray executable | 32,333,984 | Separate custom build |
-| Controller, base worker and Xray | 67,707,360 | Executables only |
+| Controller, base worker and Xray | 67,740,128 | Executables only |
 | wg | 97,648 | External tool, excludes libraries and kernel |
 | OpenVPN | 998,240 | External tool, excludes libraries |
 | OpenConnect | 71,984 | External tool, excludes libraries |
@@ -47,6 +47,10 @@ The Linux amd64 portable archive plus extracted files totaled 49,361,660 logical
 The complete installation with every optional engine, driver and library is unmeasured. No single all-engine bundle is offered.
 
 ## Observed performance
+
+The 9974c78 workstation run measured 42.0 ms to the first frame, 24.4 ms p95 over 40 page changes, 16,289,792 idle RSS bytes and 0.1% idle CPU. A managed connection took 268.68 ms including unlock and status polling. The foreground transfer sample recorded 16,764,928 controller and 23,658,496 worker RSS bytes. These are short local measurements.
+
+### Historical comparison from 2c5038d
 
 The [PTY measurement](../scripts/terminal_metrics.py) records time to the first TUNVEXA text, idle RSS and CPU over ten seconds, and the 95th percentile of 40 alternating key-to-body-label transitions on a 100×28 PTY. The VM runs the first controller process after boot on an in-memory root. This omits storage cold-cache delay.
 

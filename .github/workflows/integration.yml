@@ -20,7 +20,12 @@ jobs:
             go.sum
             go.work.sum
             tools/core/go.sum
+      - name: Install isolated desktop lab dependencies
+        run: |
+          sh scripts/runner-apt.sh desktop
       - run: make integration matrix stress OUT="$RUNNER_TEMP/build"
+        env:
+          TVX_GNOME_TEST: '1'
       - name: Verify Trojan HTTPUpgrade with unmodified sing-box
         run: make trojan-stock TROJAN_RUNS=100 OUT="$RUNNER_TEMP/build"
       - name: Measure unlocked dashboards with 100 and 10000 encrypted profiles

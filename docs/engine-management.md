@@ -1,6 +1,6 @@
 # Engine management
 
-This internal client authorizes exact Linux amd64 executable builds. Review [input origins and digests](provenance.md) before using any binary. Run `tunvexa engines list --json` or press **7** in the dashboard. Verified describes a binary pin. A kernel interface, driver, supported gateway or installed network service requires a separate check.
+This internal client authorizes exact Linux amd64 and arm64 primary workers. Optional engine pins remain amd64 only. Review [input origins and digests](provenance.md) before using any binary. Run `tunvexa engines list --json` or press **7** in the dashboard. Verified describes a binary pin. A kernel interface, driver, supported gateway or installed network service requires a separate check.
 
 | Component | Pin used in the lab | Available operation |
 |---|---|---|
